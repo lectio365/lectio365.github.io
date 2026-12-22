@@ -1,0 +1,2 @@
+googleClientId: '1013208326355-aa7epnmll6t9ff7kfc3lr6uhm99nspun.apps.googleusercontent.com',
+adminEmails: ['jhonny_phn33@hotmail.com'],
