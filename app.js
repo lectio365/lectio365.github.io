@@ -1260,6 +1260,325 @@ function buildSpeechTranscript(
 
     return { LITURGICAL_PRAYERS, getPrayerByMoment, buildSpeechTranscript };
   })();
+  __modules['src/domain/gamification'] = (function() {
+                                                      
+
+                                             
+                          
+                           
+                         
+                                  
+                        
+ 
+
+                                        
+                              
+                                            
+                                       
+                                        
+ 
+
+                                         
+                              
+                                 
+                                  
+                                 
+                                  
+                              
+                                            
+                                       
+                                        
+                          
+                            
+                              
+                                       
+                                             
+                             
+                                    
+ 
+
+                                         
+                                
+                              
+                                 
+                                
+                                     
+                                      
+                                  
+                              
+                                            
+                                       
+                                        
+                          
+                            
+                                       
+                                             
+                                           
+ 
+
+/**
+ * Citações bíblicas 100% literais da edição Pe. Manuel de Matos Soares (1956 · Vulgata Sisto-Clementina),
+ * auditadas caractere por caractere contra src/data/corpus/matos-soares-1956-compact.json.
+ */
+const GAMIFICATION_SCRIPTURE_QUOTES                                        = [
+  {
+    bookId: 'Sl',
+    chapter: 118,
+    verse: 105,
+    referenceLabel: 'Salmo 118 (Hebr. 119), 105',
+    text: 'Lâmpada para os meus passos é a tua palavra, e luz para os meus caminhos.',
+  },
+  {
+    bookId: 'Js',
+    chapter: 1,
+    verse: 8,
+    referenceLabel: 'Josué 1, 8',
+    text: 'Não se aparte da tua boca o livro desta lei, mas medita nele dia e noite, cuidando de cumprir tudo o que nele está escrito; então prosperarás em teus caminhos e serás bem sucedido.',
+  },
+  {
+    bookId: 'Rm',
+    chapter: 15,
+    verse: 4,
+    referenceLabel: 'Romanos 15, 4',
+    text: 'Ora tudo o que foi escrito para nosso ensino foi escrito, a fim de que, pela paciência e consolação (que tiramos) das Escrituras, tenhamos esperança.',
+  },
+  {
+    bookId: 'Hb',
+    chapter: 4,
+    verse: 12,
+    referenceLabel: 'Hebreus 4, 12',
+    text: 'Porque a palavra de Deus é viva, eficaz e mais penetrante do que toda a espada de dois gumes; chega até à separação da alma e do espírito, das junturas e das medulas, e discerne os pensamentos e intenções do coração.',
+  },
+  {
+    bookId: 'Cl',
+    chapter: 3,
+    verse: 16,
+    referenceLabel: 'Colossenses 3, 16',
+    text: 'A palavra de Cristo habite em vós com toda a sua riqueza. Ensinai-vos e admoestai-vos uns aos outros, com toda a sabedoria, cantai a Deus, em vossos corações, salmos, hinos e cânticos espirituais, sob a ação da graça.',
+  },
+  {
+    bookId: 'Tg',
+    chapter: 1,
+    verse: 22,
+    referenceLabel: 'Tiago 1, 22',
+    text: 'Sede, pois, realizadores da palavra, e não ouvintes sòmente, enganando-vos a vós mesmos.',
+  },
+  {
+    bookId: 'Is',
+    chapter: 40,
+    verse: 8,
+    referenceLabel: 'Isaías 40, 8',
+    text: 'seca o feno, murcha a flor, mas a palavra de nosso Senhor permanece para sempre.',
+  },
+  {
+    bookId: '2Tm',
+    chapter: 4,
+    verse: 7,
+    referenceLabel: '2 Timóteo 4, 7',
+    text: 'Combati, até ao fim, o bom combate, acabei a minha carreira, guardei a fé.',
+  },
+]         ;
+
+const STREAK_MILESTONES                    = [1, 3, 7, 14, 21, 30, 60, 90, 180, 365]         ;
+
+function resolvePerseveranceBadge(
+  streakDays        ,
+  completedDays        ,
+)                        {
+  const safeStreak = Math.max(0, Math.floor(streakDays));
+  const safeCompleted = Math.max(0, Math.floor(completedDays));
+  const tierMetric = safeCompleted >= 365 ? 365 : safeStreak;
+
+  let badgeTitle = 'Início da Caminhada';
+  if (tierMetric >= 365) badgeTitle = 'Coroa dos 365 Dias';
+  else if (tierMetric >= 180) badgeTitle = 'Guardião do Cânon Sagrado';
+  else if (tierMetric >= 90) badgeTitle = 'Coluna da Lectio Divina';
+  else if (tierMetric >= 30) badgeTitle = 'Discípulo Perseverante';
+  else if (tierMetric >= 14) badgeTitle = 'Sentinela das Escrituras';
+  else if (tierMetric >= 7) badgeTitle = 'Peregrino da Aurora';
+  else if (tierMetric >= 3) badgeTitle = 'Semeador Fiel';
+  else if (tierMetric >= 1) badgeTitle = 'Chama Acesa';
+
+  let nextMilestoneDays                = null;
+  for (const milestone of STREAK_MILESTONES) {
+    if (milestone > safeStreak) {
+      nextMilestoneDays = milestone;
+      break;
+    }
+  }
+
+  const daysToNextMilestone =
+    nextMilestoneDays !== null ? Math.max(0, nextMilestoneDays - safeStreak) : 0;
+  const milestoneProgressPct =
+    nextMilestoneDays !== null
+      ? Math.min(100, Math.max(0, Math.round((safeStreak / nextMilestoneDays) * 100)))
+      : 100;
+
+  return {
+    badgeTitle,
+    nextMilestoneDays,
+    daysToNextMilestone,
+    milestoneProgressPct,
+  };
+}
+
+function pickQuote(seed        )                             {
+  const len = GAMIFICATION_SCRIPTURE_QUOTES.length;
+  const idx = ((Math.floor(seed) % len) + len) % len;
+  return GAMIFICATION_SCRIPTURE_QUOTES[idx] ?? GAMIFICATION_SCRIPTURE_QUOTES[0];
+}
+
+function buildWelcomeStreakModalData(
+  progress                        ,
+  activeDay        ,
+  isActiveDayDone         ,
+)                         {
+  const streakDays = Math.max(0, progress.streak.currentStreak);
+  const longestStreak = Math.max(0, progress.streak.longestStreak);
+  const isActiveToday = Boolean(progress.streak.isActiveToday);
+  const completedDays = Math.max(0, progress.completedDays);
+  const percentageDays = progress.percentageDays;
+  const badge = resolvePerseveranceBadge(streakDays, completedDays);
+  const quote = pickQuote(activeDay + streakDays);
+
+  let headline = '0 Dias de Ofensiva · Acenda Hoje sua Chama!';
+  let statusPill = 'Pronto para iniciar';
+  let motivationalMessage =
+    'A constância diária transforma a leitura em encontro vivo com Deus. Conclua hoje as leituras do Dia ' +
+    activeDay +
+    ' para acender seu 1º dia de ofensiva na Palavra!';
+
+  if (streakDays === 0 && completedDays > 0) {
+    headline = '0 Dias de Ofensiva · Retome Hoje sua Constância!';
+    statusPill = 'Hora de reacender a chama';
+    motivationalMessage =
+      'Você já venceu ' +
+      completedDays +
+      ' de 365 dias da jornada! Conclua a leitura do Dia ' +
+      activeDay +
+      ' hoje para recomeçar sua ofensiva diária com vigor renovado.';
+  } else if (streakDays >= 1 && !isActiveToday) {
+    headline =
+      streakDays === 1
+        ? '1 Dia de Ofensiva na Palavra!'
+        : streakDays + ' Dias de Ofensiva na Palavra!';
+    statusPill = 'Ofensiva ativa · Meta de hoje pendente';
+    motivationalMessage =
+      'Você já soma ' +
+      streakDays +
+      (streakDays === 1 ? ' dia seguido' : ' dias seguidos') +
+      ' meditando a Sagrada Escritura sem parar! Conclua a meta do Dia ' +
+      activeDay +
+      ' hoje para proteger sua chama e alcançar ' +
+      (streakDays + 1) +
+      ' dias de ofensiva.';
+  } else if (streakDays >= 1 && isActiveToday) {
+    headline =
+      streakDays === 1
+        ? '1 Dia de Ofensiva Garantido Hoje!'
+        : streakDays + ' Dias de Ofensiva na Palavra!';
+    statusPill = 'Ofensiva protegida hoje';
+    motivationalMessage =
+      'Louvado seja Deus! Você está há ' +
+      streakDays +
+      (streakDays === 1 ? ' dia consecutivo' : ' dias consecutivos') +
+      ' fiel à Palavra e a meta de hoje já está garantida. Continue firme nesta caminhada de graça!';
+  }
+
+  return {
+    streakDays,
+    longestStreak,
+    isActiveToday,
+    completedDays,
+    percentageDays,
+    badgeTitle: badge.badgeTitle,
+    nextMilestoneDays: badge.nextMilestoneDays,
+    daysToNextMilestone: badge.daysToNextMilestone,
+    milestoneProgressPct: badge.milestoneProgressPct,
+    kicker: 'Ofensiva Diária na Palavra · Missão Católica Reavivamento',
+    headline,
+    statusPill,
+    motivationalMessage,
+    quote,
+    targetDay: activeDay,
+    isTargetDayDone: isActiveDayDone,
+  };
+}
+
+function buildGoalCompletedModalData(
+  progress                        ,
+  completedDay        ,
+  nextSuggestedDay               ,
+)                         {
+  const streakDays = Math.max(0, progress.streak.currentStreak);
+  const longestStreak = Math.max(0, progress.streak.longestStreak);
+  const completedDaysTotal = Math.max(0, progress.completedDays);
+  const percentageDays = progress.percentageDays;
+  const badge = resolvePerseveranceBadge(streakDays, completedDaysTotal);
+  const isNewRecord = streakDays > 1 && streakDays >= longestStreak;
+  const isExactMilestone =
+    completedDaysTotal >= 365 || STREAK_MILESTONES.includes(streakDays);
+  const quote = pickQuote(completedDay * 3 + 1);
+
+  let kicker = 'Meta Diária Concluída · Missão Católica Reavivamento';
+  let headline = 'Meta do Dia ' + completedDay + ' Concluída!';
+  let motivationalMessage =
+    'Parabéns pela fidelidade! Você concluiu integralmente as leituras do Dia ' +
+    completedDay +
+    ' e mantém ' +
+    streakDays +
+    (streakDays === 1 ? ' dia de ofensiva' : ' dias de ofensiva') +
+    ' na Palavra de Deus.';
+
+  if (completedDaysTotal >= 365) {
+    kicker = 'Vitória Completa · Coroa dos 365 Dias';
+    headline = 'Glória a Deus! 365 Dias Concluídos!';
+    motivationalMessage =
+      'Você percorreu todos os 73 livros e 1.334 capítulos do Cânon Católico em sua integralidade! Que a Sagrada Escritura continue iluminando toda a sua vida.';
+  } else if (isExactMilestone && streakDays > 0) {
+    kicker = 'Marco de Perseverança Alcançado!';
+    headline = 'Dia ' + completedDay + ' Concluído · ' + streakDays + (streakDays === 1 ? ' Dia' : ' Dias') + ' de Ofensiva!';
+    motivationalMessage =
+      'Extraordinário! Ao vencer o Dia ' +
+      completedDay +
+      ', você alcançou o marco de ' +
+      streakDays +
+      (streakDays === 1 ? ' dia seguido' : ' dias seguidos') +
+      ' na Palavra e conquistou a insígnia "' +
+      badge.badgeTitle +
+      '".';
+  } else if (badge.nextMilestoneDays !== null) {
+    motivationalMessage +=
+      ' Faltam apenas ' +
+      badge.daysToNextMilestone +
+      (badge.daysToNextMilestone === 1 ? ' dia' : ' dias') +
+      ' para o próximo marco de ' +
+      badge.nextMilestoneDays +
+      ' dias!';
+  }
+
+  return {
+    completedDay,
+    streakDays,
+    longestStreak,
+    isNewRecord,
+    isExactMilestone,
+    completedDaysTotal,
+    percentageDays,
+    badgeTitle: badge.badgeTitle,
+    nextMilestoneDays: badge.nextMilestoneDays,
+    daysToNextMilestone: badge.daysToNextMilestone,
+    milestoneProgressPct: badge.milestoneProgressPct,
+    kicker,
+    headline,
+    motivationalMessage,
+    quote,
+    nextSuggestedDay,
+  };
+}
+
+    return { GAMIFICATION_SCRIPTURE_QUOTES, STREAK_MILESTONES, resolvePerseveranceBadge, buildWelcomeStreakModalData, buildGoalCompletedModalData };
+  })();
   __modules['src/data/sha256'] = (function() {
 /**
  * Implementação pura em TypeScript de SHA-256 (FIPS 180-4) sem dependência de node:crypto,
@@ -3448,6 +3767,7 @@ function createBibleRepository(
     __modules['src/domain/editorialTheme'],
     __modules['src/domain/naturalSpeech'],
     __modules['src/domain/liturgy'],
+    __modules['src/domain/gamification'],
     __modules['src/data/sha256'],
     __modules['src/data/plan365'],
     __modules['src/data/storage/sqlDriver'],
@@ -3485,6 +3805,8 @@ function createBibleRepository(
     computeContrastRatio,
     computeReaderTypographyMetrics,
     getPrayerByMoment,
+    buildWelcomeStreakModalData,
+    buildGoalCompletedModalData,
     VOICE_STYLE_ORDER,
     VOICE_STYLE_LABELS,
     VOICE_STYLE_DESCRIPTIONS,
@@ -3592,6 +3914,7 @@ function createBibleRepository(
     type: svgIcon('<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/>', true),
     volume: svgIcon('<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>', true),
     flame: svgIcon('<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>', true),
+    trophy: svgIcon('<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>', true),
     close: svgIcon('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>', true),
   };
 
@@ -3674,6 +3997,36 @@ function createBibleRepository(
       return 'lectio365_user_state_google_' + safeSub;
     }
     return GUEST_STATE_KEY;
+  }
+
+  function getReadChaptersStorageKey(authUser) {
+    if (authUser && authUser.sub) {
+      const safeSub = String(authUser.sub).replace(/[^a-zA-Z0-9_-]/g, '');
+      return 'lectio365_read_chapters_v1_google_' + safeSub;
+    }
+    return 'lectio365_read_chapters_v1_guest';
+  }
+
+  function loadReadChapterKeys(authUser) {
+    const raw = safeStorageGet(getReadChaptersStorageKey(authUser));
+    const set = new Set();
+    if (!raw) return set;
+    try {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        for (const item of arr) {
+          if (typeof item === 'string' && item.length <= 20 && item.includes(':')) {
+            set.add(item);
+            if (set.size >= 1334) break;
+          }
+        }
+      }
+    } catch {}
+    return set;
+  }
+
+  function saveReadChapterKeys(authUser, keySet) {
+    safeStorageSet(getReadChaptersStorageKey(authUser), JSON.stringify(Array.from(keySet)));
   }
 
   function decodeBase64UrlToUtf8(b64Url) {
@@ -4200,6 +4553,7 @@ function createBibleRepository(
     prayerBeforeOpen: false,
     prayerAfterOpen: false,
     noteModal: null,
+    gamificationModal: null,
     accountModalOpen: false,
     adminPinModalOpen: false,
     adminPinUnlocked: false,
@@ -4228,6 +4582,7 @@ function createBibleRepository(
     plan: [],
     preferences: { ...DEFAULT_READER_PREFERENCES },
     completedDaySet: new Set(),
+    readChapterKeys: new Set(),
     progress: null,
     bookmarks: [],
     notes: [],
@@ -4427,6 +4782,7 @@ function createBibleRepository(
 
     if (driver) {
       await driver.switchProfile(user, hasGuestProgress ? guestSnapshot : null);
+      appState.readChapterKeys = loadReadChapterKeys(user);
       await refreshRepoSnapshots();
     }
 
@@ -4511,6 +4867,7 @@ function createBibleRepository(
     saveStoredAuthUser(null);
     if (driver) {
       await driver.switchProfile(null, null);
+      appState.readChapterKeys = loadReadChapterKeys(null);
       await refreshRepoSnapshots();
     }
     showToast('Você saiu da sua Conta Google com segurança.');
@@ -4706,8 +5063,110 @@ function createBibleRepository(
     applyThemeToDocument();
   }
 
+  function getOrderedDayChapters(dayNum) {
+    if (!repo || !dayNum || dayNum < 1 || dayNum > 365) return [];
+    const entry = repo.getDayPlan(dayNum);
+    if (!entry || !Array.isArray(entry.blocks)) return [];
+    const list = [];
+    for (const block of entry.blocks) {
+      const bookSpec = getBookById(block.bookId);
+      for (const chNum of block.chapters) {
+        const shortLabel =
+          block.bookId === 'Sl'
+            ? 'Sl ' + chNum
+            : (block.abbreviation || block.bookId) + ' ' + chNum;
+        const fullLabel =
+          block.bookId === 'Sl'
+            ? formatPsalmDisplayTitle(chNum)
+            : (bookSpec ? bookSpec.name : block.bookName) + ' ' + chNum;
+        list.push({
+          bookId: block.bookId,
+          chapter: chNum,
+          section: block.section,
+          key: formatChapterKey(block.bookId, chNum),
+          shortLabel,
+          fullLabel,
+        });
+      }
+    }
+    return list;
+  }
+
+  function markChapterVisited(bookId, chapter) {
+    if (!bookId || !chapter) return;
+    const key = formatChapterKey(bookId, chapter);
+    if (!appState.readChapterKeys.has(key)) {
+      appState.readChapterKeys.add(key);
+      saveReadChapterKeys(appState.authUser, appState.readChapterKeys);
+    }
+  }
+
+  function markAllDayChaptersVisited(dayNum) {
+    const steps = getOrderedDayChapters(dayNum);
+    let changed = false;
+    for (const step of steps) {
+      if (!appState.readChapterKeys.has(step.key)) {
+        appState.readChapterKeys.add(step.key);
+        changed = true;
+      }
+    }
+    if (changed) {
+      saveReadChapterKeys(appState.authUser, appState.readChapterKeys);
+    }
+  }
+
+  function findNextPendingDay(afterDay) {
+    for (let d = Math.max(1, afterDay + 1); d <= 365; d += 1) {
+      if (!appState.completedDaySet.has(d)) return d;
+    }
+    for (let d = 1; d < Math.min(365, afterDay); d += 1) {
+      if (!appState.completedDaySet.has(d)) return d;
+    }
+    return null;
+  }
+
+  function renderDayPlaylistChipsHtml(daySteps, activeBookId, activeChapter, isDayDone) {
+    return (
+      '<div class="chip-group" role="group" aria-label="Capítulos da leitura do dia">' +
+      daySteps
+        .map((step, idx) => {
+          const isCurrent = step.bookId === activeBookId && step.chapter === activeChapter;
+          const isVisited = isDayDone || appState.readChapterKeys.has(step.key);
+          const cls =
+            'day-step-chip' +
+            (isCurrent ? ' active' : isVisited ? ' visited' : '');
+          return (
+            '<button type="button" class="' +
+            cls +
+            '" data-action="open-chapter" data-book="' +
+            escapeHtml(step.bookId) +
+            '" data-chapter="' +
+            step.chapter +
+            '" aria-current="' +
+            (isCurrent ? 'step' : 'false') +
+            '">' +
+            (isVisited && !isCurrent ? ICONS.check + ' ' : '') +
+            '<span>' +
+            (idx + 1) +
+            '. ' +
+            escapeHtml(step.shortLabel) +
+            '</span></button>'
+          );
+        })
+        .join('') +
+      '</div>'
+    );
+  }
+
   async function openChapter(bookId, chapter, switchToReader) {
     stopTts(true);
+    if (appState.tab === 'reader' && appState.activeChapter) {
+      markChapterVisited(appState.activeChapter.bookId, appState.activeChapter.chapter);
+    }
+    markChapterVisited(bookId, chapter);
+    if (appState.gamificationModal && appState.gamificationModal.kind === 'welcome_streak') {
+      appState.gamificationModal = null;
+    }
     appState.activeChapter = { bookId, chapter };
     appState.selectedVerseNum = null;
     appState.chapterData = await repo.getChapterContent(bookId, chapter);
@@ -4787,6 +5246,9 @@ function createBibleRepository(
 
   function renderMobileMastheadHtml() {
     const user = appState.authUser;
+    const p = appState.progress;
+    const streakDays = p ? p.streak.currentStreak : 0;
+    const activeToday = Boolean(p && p.streak.isActiveToday);
     const themeIcon =
       appState.preferences.theme === 'amoled'
         ? ICONS.moonSm
@@ -4804,13 +5266,22 @@ function createBibleRepository(
       escapeHtml(ORGANIZATION_NAME) +
       '</div></div></div>' +
       '<div class="mobile-masthead-actions">' +
-      '<button type="button" class="btn" data-action="cycle-theme" aria-label="Alternar tema editorial" style="padding:6px 10px;border-radius:999px">' +
+      '<button type="button" class="streak-pill-btn ' +
+      (activeToday ? 'active-today' : '') +
+      '" data-action="open-streak-modal" aria-label="Ver ofensiva diária (' +
+      streakDays +
+      ' dias)">' +
+      ICONS.flame +
+      '<span>' +
+      streakDays +
+      'd</span></button>' +
+      '<button type="button" class="btn btn-icon" data-action="cycle-theme" aria-label="Alternar tema editorial" style="border-radius:999px">' +
       themeIcon +
       '</button>' +
       (user
         ? '<button type="button" class="btn" data-action="open-account-modal" aria-label="Minha Conta Google" style="padding:4px 10px 4px 4px;border-radius:999px;gap:6px">' +
           renderUserAvatarHtml(user) +
-          '<span style="font-size:12px;max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+          '<span style="font-size:12px;max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
           escapeHtml(user.givenName) +
           '</span></button>'
         : '<button type="button" class="google-btn google-btn-compact" data-action="open-account-modal">' +
@@ -5458,6 +5929,10 @@ function createBibleRepository(
       book.id === 'Sl' ? formatPsalmDisplayTitle(chapter) : book.name + ' ' + chapter;
     const planDay = findDayForChapter(appState.plan, book.id, chapter);
     const isDayDone = planDay !== null && appState.completedDaySet.has(planDay);
+    const daySteps = planDay !== null ? getOrderedDayChapters(planDay) : [];
+    const stepIdx = daySteps.findIndex((s) => s.bookId === book.id && s.chapter === chapter);
+    const prevDayStep = stepIdx > 0 ? daySteps[stepIdx - 1] : null;
+    const nextDayStep = stepIdx >= 0 && stepIdx < daySteps.length - 1 ? daySteps[stepIdx + 1] : null;
 
     const bookmarkedVerses = new Set(
       appState.bookmarks
@@ -5516,6 +5991,24 @@ function createBibleRepository(
         ' versículos · ~' +
         estimatedMinutes +
         ' min</p>' +
+        (planDay !== null && daySteps.length > 0
+          ? '<div class="day-playlist-box">' +
+            '<div class="row-between">' +
+            '<div class="kicker">Roteiro do Dia ' +
+            planDay +
+            ' · Leitura ' +
+            (stepIdx >= 0 ? stepIdx + 1 : 1) +
+            ' de ' +
+            daySteps.length +
+            '</div>' +
+            '<button type="button" class="btn" data-action="select-day" data-day="' +
+            planDay +
+            '" style="padding:6px 12px;font-size:12.5px">Painel do Dia ' +
+            planDay +
+            '</button></div>' +
+            renderDayPlaylistChipsHtml(daySteps, book.id, chapter, isDayDone) +
+            '</div>'
+          : '') +
         '<div class="reader-nav-grid" style="margin-top:6px">' +
         '<select id="reader-book-select" class="select" aria-label="Selecionar livro dos 73 livros católicos">' +
         renderBookSelectOptionsHtml(book.id) +
@@ -5623,23 +6116,122 @@ function createBibleRepository(
         '<section class="card"><div class="kicker">Aviso</div><h2 class="card-title">Capítulo indisponível</h2></section>';
     }
 
-    const footerHtml =
-      !prefs.cleanReadingMode && planDay !== null
-        ? '<div class="row">' +
+    let footerHtml = '';
+    if (!prefs.cleanReadingMode) {
+      if (planDay !== null && daySteps.length > 0) {
+        const primaryDayActionHtml = nextDayStep
+          ? '<button type="button" class="btn btn-primary btn-full reader-next-plan-btn" data-action="open-chapter" data-book="' +
+            escapeHtml(nextDayStep.bookId) +
+            '" data-chapter="' +
+            nextDayStep.chapter +
+            '">Próxima leitura do Dia ' +
+            planDay +
+            ': ' +
+            escapeHtml(nextDayStep.fullLabel) +
+            ' (' +
+            (stepIdx + 2) +
+            '/' +
+            daySteps.length +
+            ') →</button>'
+          : !isDayDone
+            ? '<button type="button" class="btn btn-primary btn-full reader-next-plan-btn" data-action="toggle-day-complete" data-day="' +
+              planDay +
+              '">' +
+              ICONS.check +
+              ' Concluir Meta do Dia ' +
+              planDay +
+              ' (' +
+              daySteps.length +
+              '/' +
+              daySteps.length +
+              ' leituras)</button>'
+            : planDay < 365
+              ? '<button type="button" class="btn btn-success btn-full reader-next-plan-btn" data-action="advance-to-day" data-day="' +
+                (planDay + 1) +
+                '">' +
+                ICONS.check +
+                ' Dia ' +
+                planDay +
+                ' Concluído · Ir para o Dia ' +
+                (planDay + 1) +
+                ' →</button>'
+              : '<button type="button" class="btn btn-success btn-full reader-next-plan-btn" data-action="open-streak-modal">' +
+                ICONS.trophy +
+                ' Jornada de 365 Dias Concluída! Ver Conquista</button>';
+
+        footerHtml =
+          '<section class="reader-day-footer-card" aria-label="Prosseguir nas leituras do dia">' +
+          '<div class="row-between">' +
+          '<div><div class="kicker">Jornada do Dia ' +
+          planDay +
+          ' · Leitura ' +
+          (stepIdx >= 0 ? stepIdx + 1 : 1) +
+          ' de ' +
+          daySteps.length +
+          '</div>' +
+          '<div class="muted">' +
+          (nextDayStep
+            ? 'Avance direto para o próximo capítulo/livro programado para hoje.'
+            : isDayDone
+              ? 'Todas as leituras do Dia ' + planDay + ' foram concluídas!'
+              : 'Última leitura do Dia ' + planDay + '! Conclua sua meta diária.') +
+          '</div></div>' +
+          '<span class="pill">' +
+          (isDayDone ? '✓ Dia ' + planDay + ' concluído' : 'Dia ' + planDay + '/365') +
+          '</span></div>' +
+          renderDayPlaylistChipsHtml(daySteps, book.id, chapter, isDayDone) +
+          primaryDayActionHtml +
+          '<div class="row">' +
+          (prevDayStep
+            ? '<button type="button" class="btn" data-action="open-chapter" data-book="' +
+              escapeHtml(prevDayStep.bookId) +
+              '" data-chapter="' +
+              prevDayStep.chapter +
+              '">← Anterior do Dia (' +
+              escapeHtml(prevDayStep.shortLabel) +
+              ')</button>'
+            : '') +
+          '<button type="button" class="btn" data-action="select-day" data-day="' +
+          planDay +
+          '">Ver Dia ' +
+          planDay +
+          '</button>' +
+          (nextDayStep
+            ? '<button type="button" class="btn ' +
+              (isDayDone ? 'btn-success' : '') +
+              '" data-action="toggle-day-complete" data-day="' +
+              planDay +
+              '">' +
+              (isDayDone ? ICONS.check + ' Dia ' + planDay + ' concluído' : 'Concluir Dia ' + planDay) +
+              '</button>'
+            : '') +
+          '</div>' +
+          '<div class="filter-divider" aria-hidden="true"></div>' +
+          '<div class="filter-label">Navegação livre no livro atual (' +
+          escapeHtml(book.name) +
+          ')</div>' +
+          '<div class="reader-step-grid">' +
           '<button type="button" class="btn" data-action="chapter-prev" ' +
           (chapter <= 1 ? 'disabled' : '') +
-          '>← Cap. anterior</button>' +
-          '<button type="button" class="btn ' +
-          (isDayDone ? 'btn-success' : 'btn-primary') +
-          '" style="flex:1" data-action="toggle-day-complete" data-day="' +
-          planDay +
-          '">' +
-          (isDayDone ? ICONS.check + ' Dia ' + planDay + ' concluído' : 'Concluir leitura do Dia ' + planDay) +
+          '>← Cap. anterior de ' +
+          escapeHtml(book.abbreviation) +
           '</button>' +
           '<button type="button" class="btn" data-action="chapter-next" ' +
           (chapter >= book.chapters ? 'disabled' : '') +
-          '>Próx. cap. →</button></div>'
-        : '';
+          '>Próx. cap. de ' +
+          escapeHtml(book.abbreviation) +
+          ' →</button></div></section>';
+      } else {
+        footerHtml =
+          '<div class="reader-step-grid">' +
+          '<button type="button" class="btn" data-action="chapter-prev" ' +
+          (chapter <= 1 ? 'disabled' : '') +
+          '>← Cap. anterior</button>' +
+          '<button type="button" class="btn" data-action="chapter-next" ' +
+          (chapter >= book.chapters ? 'disabled' : '') +
+          '>Próx. cap. →</button></div>';
+      }
+    }
 
     return headerHtml + bodyHtml + footerHtml;
   }
@@ -6171,6 +6763,190 @@ function createBibleRepository(
     );
   }
 
+  function renderGamificationModalHtml() {
+    const m = appState.gamificationModal;
+    if (!m || !appState.progress) return '';
+
+    if (m.kind === 'goal_completed') {
+      const data = buildGoalCompletedModalData(
+        appState.progress,
+        m.completedDay,
+        m.nextSuggestedDay,
+      );
+      const nextGoalLabel =
+        data.nextMilestoneDays !== null
+          ? data.nextMilestoneDays + ' dias'
+          : '365 dias';
+      const nextGoalSub =
+        data.nextMilestoneDays !== null
+          ? 'Faltam ' + data.daysToNextMilestone + (data.daysToNextMilestone === 1 ? ' dia' : ' dias')
+          : 'Marco máximo alcançado!';
+
+      return (
+        '<div class="modal-backdrop" role="dialog" aria-modal="true" data-gamification="goal_completed" aria-label="' +
+        escapeHtml(data.headline) +
+        '">' +
+        '<div class="modal-card gamification-modal-card">' +
+        '<div class="gamification-banner">' +
+        '<div class="row-between">' +
+        '<div class="kicker">' +
+        escapeHtml(data.kicker) +
+        '</div>' +
+        '<button type="button" class="btn btn-icon" data-action="close-gamification-modal" aria-label="Fechar janela motivacional">' +
+        ICONS.close +
+        '</button></div>' +
+        '<div class="gamification-emblem-row">' +
+        '<span class="gamification-emblem" aria-hidden="true">' +
+        ICONS.trophy +
+        '</span>' +
+        '<div style="min-width:0"><h2 class="gamification-title">' +
+        escapeHtml(data.headline) +
+        '</h2>' +
+        '<div class="row" style="gap:6px">' +
+        '<span class="gamification-level-pill">' +
+        ICONS.flame +
+        ' Insígnia: ' +
+        escapeHtml(data.badgeTitle) +
+        '</span>' +
+        (data.isNewRecord ? '<span class="pill">★ Novo Recorde!</span>' : '') +
+        '</div></div></div></div>' +
+        '<div class="gamification-body">' +
+        '<div class="gamification-stats-grid">' +
+        '<div class="gamification-stat-box"><div class="kicker">Ofensiva Atual</div><div class="gamification-stat-val">' +
+        data.streakDays +
+        ' ' +
+        (data.streakDays === 1 ? 'dia' : 'dias') +
+        '</div><div class="muted">Recorde: ' +
+        data.longestStreak +
+        'd</div></div>' +
+        '<div class="gamification-stat-box"><div class="kicker">Jornada 365</div><div class="gamification-stat-val" style="color:var(--ink)">' +
+        data.completedDaysTotal +
+        '/365</div><div class="muted">' +
+        data.percentageDays.toFixed(1) +
+        '% concluído</div></div>' +
+        '<div class="gamification-stat-box"><div class="kicker">Próximo Marco</div><div class="gamification-stat-val" style="color:var(--success)">' +
+        escapeHtml(nextGoalLabel) +
+        '</div><div class="muted">' +
+        escapeHtml(nextGoalSub) +
+        '</div></div></div>' +
+        '<div class="progress-track" aria-label="Progresso até o próximo marco de ofensiva"><div class="progress-fill done" style="width:' +
+        data.milestoneProgressPct +
+        '%"></div></div>' +
+        '<p class="gamification-message">' +
+        escapeHtml(data.motivationalMessage) +
+        '</p>' +
+        '<blockquote class="gamification-quote-box" style="margin:0">' +
+        '<p class="gamification-quote-text">«' +
+        escapeHtml(data.quote.text) +
+        '»</p>' +
+        '<div class="muted" style="text-align:right">— ' +
+        escapeHtml(data.quote.referenceLabel) +
+        ' (Pe. Matos Soares)</div></blockquote>' +
+        '<div class="gamification-actions">' +
+        (data.nextSuggestedDay !== null
+          ? '<button type="button" class="btn btn-primary btn-full reader-next-plan-btn" data-action="advance-to-day" data-day="' +
+            data.nextSuggestedDay +
+            '">Avançar para o Dia ' +
+            data.nextSuggestedDay +
+            ' →</button>'
+          : '<button type="button" class="btn btn-success btn-full reader-next-plan-btn" data-action="close-gamification-modal">Celebrar Jornada Concluída!</button>') +
+        '<div class="reader-step-grid">' +
+        '<button type="button" class="btn" data-action="gamification-open-note" data-day="' +
+        data.completedDay +
+        '">' +
+        ICONS.pen +
+        ' Reflexão do Dia ' +
+        data.completedDay +
+        '</button>' +
+        '<button type="button" class="btn" data-action="close-gamification-modal">Continuar aqui</button>' +
+        '</div></div></div></div></div>'
+      );
+    }
+
+    const targetDay = appState.activeDay || 1;
+    const isTargetDone = appState.completedDaySet.has(targetDay);
+    const data = buildWelcomeStreakModalData(appState.progress, targetDay, isTargetDone);
+    const nextGoalLabel =
+      data.nextMilestoneDays !== null ? data.nextMilestoneDays + ' dias' : '365 dias';
+    const nextGoalSub =
+      data.nextMilestoneDays !== null
+        ? 'Faltam ' + data.daysToNextMilestone + (data.daysToNextMilestone === 1 ? ' dia' : ' dias')
+        : 'Jornada completa!';
+
+    return (
+      '<div class="modal-backdrop" role="dialog" aria-modal="true" data-gamification="welcome_streak" aria-label="Ofensiva Diária na Palavra">' +
+      '<div class="modal-card gamification-modal-card">' +
+      '<div class="gamification-banner">' +
+      '<div class="row-between">' +
+      '<div class="kicker">' +
+      escapeHtml(data.kicker) +
+      '</div>' +
+      '<button type="button" class="btn btn-icon" data-action="close-gamification-modal" aria-label="Fechar janela de ofensiva">' +
+      ICONS.close +
+      '</button></div>' +
+      '<div class="gamification-emblem-row">' +
+      '<span class="gamification-emblem" aria-hidden="true">' +
+      ICONS.flame +
+      '</span>' +
+      '<div style="min-width:0"><h2 class="gamification-title">' +
+      escapeHtml(data.headline) +
+      '</h2>' +
+      '<div class="row" style="gap:6px">' +
+      '<span class="gamification-level-pill">' +
+      ICONS.trophy +
+      ' ' +
+      escapeHtml(data.badgeTitle) +
+      '</span>' +
+      '<span class="pill">' +
+      escapeHtml(data.statusPill) +
+      '</span></div></div></div></div>' +
+      '<div class="gamification-body">' +
+      '<div class="gamification-stats-grid">' +
+      '<div class="gamification-stat-box"><div class="kicker">Ofensiva Diária</div><div class="gamification-stat-val">' +
+      data.streakDays +
+      ' ' +
+      (data.streakDays === 1 ? 'dia' : 'dias') +
+      '</div><div class="muted">Recorde: ' +
+      data.longestStreak +
+      'd sem parar</div></div>' +
+      '<div class="gamification-stat-box"><div class="kicker">Plano 365</div><div class="gamification-stat-val" style="color:var(--ink)">' +
+      data.completedDays +
+      '/365</div><div class="muted">' +
+      data.percentageDays.toFixed(1) +
+      '% concluído</div></div>' +
+      '<div class="gamification-stat-box"><div class="kicker">Próximo Marco</div><div class="gamification-stat-val" style="color:var(--success)">' +
+      escapeHtml(nextGoalLabel) +
+      '</div><div class="muted">' +
+      escapeHtml(nextGoalSub) +
+      '</div></div></div>' +
+      '<div class="progress-track" aria-label="Progresso da ofensiva até o próximo marco"><div class="progress-fill" style="width:' +
+      data.milestoneProgressPct +
+      '%"></div></div>' +
+      '<p class="gamification-message">' +
+      escapeHtml(data.motivationalMessage) +
+      '</p>' +
+      '<blockquote class="gamification-quote-box" style="margin:0">' +
+      '<p class="gamification-quote-text">«' +
+      escapeHtml(data.quote.text) +
+      '»</p>' +
+      '<div class="muted" style="text-align:right">— ' +
+      escapeHtml(data.quote.referenceLabel) +
+      ' (Pe. Matos Soares)</div></blockquote>' +
+      '<div class="gamification-actions">' +
+      '<button type="button" class="btn btn-primary btn-full reader-next-plan-btn" data-action="start-day-reading" data-day="' +
+      data.targetDay +
+      '">' +
+      ICONS.bookOpen +
+      ' ' +
+      (data.isTargetDayDone
+        ? 'Reler capítulos do Dia ' + data.targetDay + ' →'
+        : 'Ler capítulos do Dia ' + data.targetDay + ' agora →') +
+      '</button>' +
+      '<button type="button" class="btn btn-full" data-action="close-gamification-modal">Continuar no painel</button>' +
+      '</div></div></div></div>'
+    );
+  }
+
   function renderEditorialFooterHtml() {
     return (
       '<footer class="editorial-footer">' +
@@ -6250,13 +7026,16 @@ function createBibleRepository(
         .join('') +
       '</div>' +
       '<div class="sidebar-footer">' +
-      '<div class="row-between"><span>Sequência: <strong>' +
+      '<button type="button" class="sidebar-streak-btn" data-action="open-streak-modal" aria-label="Abrir painel de ofensiva diária">' +
+      '<span style="display:inline-flex;align-items:center;gap:5px;color:var(--accent);font-weight:800">' +
+      ICONS.flame +
+      ' Ofensiva: ' +
       (p ? p.streak.currentStreak : 0) +
-      'd</strong></span><span><strong>' +
+      'd</span><span><strong>' +
       (p ? p.completedDays : 0) +
       '/365</strong> (' +
       (p ? p.percentageDays.toFixed(0) : '0') +
-      '%)</span></div>' +
+      '%)</span></button>' +
       '<div class="sidebar-theme-row" role="group" aria-label="Tema rápido">' +
       [
         ['parchment', ICONS.sunSm, 'Claro'],
@@ -6286,7 +7065,8 @@ function createBibleRepository(
       '</main></div>' +
       renderNoteModalHtml() +
       renderAccountModalHtml() +
-      renderAdminPinModalHtml();
+      renderAdminPinModalHtml() +
+      renderGamificationModalHtml();
 
     bindDynamicListeners();
     mountGoogleButtonIfPresent();
@@ -6385,11 +7165,61 @@ function createBibleRepository(
       switch (action) {
         case 'go-tab':
           appState.tab = target.getAttribute('data-val');
+          if (appState.gamificationModal && appState.gamificationModal.kind === 'welcome_streak') {
+            appState.gamificationModal = null;
+          }
           if (appState.tab === 'study') await runSearch();
           syncUrlHash();
           render();
           if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
           break;
+        case 'open-streak-modal':
+          appState.gamificationModal = { kind: 'welcome_streak' };
+          render();
+          break;
+        case 'close-gamification-modal':
+          appState.gamificationModal = null;
+          render();
+          break;
+        case 'start-day-reading': {
+          const day = Math.min(365, Math.max(1, Number(target.getAttribute('data-day')) || appState.activeDay || 1));
+          appState.gamificationModal = null;
+          appState.activeDay = day;
+          const steps = getOrderedDayChapters(day);
+          const firstUnread = steps.find((s) => !appState.readChapterKeys.has(s.key)) || steps[0];
+          if (firstUnread) {
+            await openChapter(firstUnread.bookId, firstUnread.chapter, true);
+          } else {
+            appState.tab = 'today';
+            syncUrlHash();
+            render();
+          }
+          break;
+        }
+        case 'advance-to-day': {
+          const nextDay = Math.min(365, Math.max(1, Number(target.getAttribute('data-day')) || 1));
+          appState.gamificationModal = null;
+          appState.activeDay = nextDay;
+          appState.tab = 'today';
+          syncUrlHash();
+          render();
+          if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
+          break;
+        }
+        case 'gamification-open-note': {
+          const day = Math.min(365, Math.max(1, Number(target.getAttribute('data-day')) || appState.activeDay || 1));
+          appState.gamificationModal = null;
+          appState.activeDay = day;
+          const existing = appState.notes.find((n) => n.targetType === 'day' && n.day === day);
+          appState.noteModal = {
+            mode: 'day',
+            day,
+            initialContent: existing ? existing.content : '',
+            noteId: existing ? existing.id : null,
+          };
+          render();
+          break;
+        }
         case 'open-account-modal':
           appState.accountModalOpen = true;
           render();
@@ -6518,8 +7348,21 @@ function createBibleRepository(
         case 'toggle-day-complete': {
           const day = Number(target.getAttribute('data-day'));
           const done = await repo.toggleDayCompleted(day);
+          if (done) {
+            markAllDayChaptersVisited(day);
+          }
           await refreshRepoSnapshots();
-          showToast(done ? 'Dia ' + day + ' marcado como concluído!' : 'Dia ' + day + ' desmarcado.');
+          if (done) {
+            const nextSuggestedDay = findNextPendingDay(day);
+            appState.gamificationModal = {
+              kind: 'goal_completed',
+              completedDay: day,
+              nextSuggestedDay,
+            };
+            showToast('Meta do Dia ' + day + ' concluída!');
+          } else {
+            showToast('Dia ' + day + ' desmarcado.');
+          }
           render();
           break;
         }
@@ -6848,6 +7691,8 @@ function createBibleRepository(
         case 'confirm-reset':
           await repo.resetProgress();
           appState.confirmReset = false;
+          appState.readChapterKeys = new Set();
+          saveReadChapterKeys(appState.authUser, appState.readChapterKeys);
           await refreshRepoSnapshots();
           showToast('Progresso do plano anual reiniciado.');
           render();
@@ -6860,7 +7705,10 @@ function createBibleRepository(
 
   document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') {
-      if (appState.adminPinModalOpen) {
+      if (appState.gamificationModal) {
+        appState.gamificationModal = null;
+        render();
+      } else if (appState.adminPinModalOpen) {
         appState.adminPinModalOpen = false;
         render();
       } else if (appState.accountModalOpen) {
@@ -6874,6 +7722,7 @@ function createBibleRepository(
       }
     } else if (
       appState.tab === 'reader' &&
+      !appState.gamificationModal &&
       !appState.noteModal &&
       !appState.accountModalOpen &&
       !appState.adminPinModalOpen &&
@@ -6926,13 +7775,18 @@ function createBibleRepository(
           if (appState.tab === 'reader' || appState.tab === 'settings') render();
         };
       }
+      appState.readChapterKeys = loadReadChapterKeys(appState.authUser);
       await applyRouteFromHash();
+      if (appState.tab === 'reader' && appState.activeChapter) {
+        markChapterVisited(appState.activeChapter.bookId, appState.activeChapter.chapter);
+      }
       await refreshRepoSnapshots();
 
       if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && isHttpOrigin && !appState.desktopSync) {
         navigator.serviceWorker.register('./sw.js').catch(() => {});
       }
 
+      appState.gamificationModal = { kind: 'welcome_streak' };
       render();
 
       if (!appState.desktopSync && isHttpOrigin) {

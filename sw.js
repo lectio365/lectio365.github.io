@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lectio365-pwa-v7';
+const CACHE_NAME = 'lectio365-pwa-v8';
 const STATIC_ASSETS = [
   './',
   './index.html',
