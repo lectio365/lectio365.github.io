@@ -16,8 +16,8 @@
 window.LECTIO365_CONFIG = {
   organizationName: 'Missão Católica Reavivamento',
   siteTitle: 'Lectio 365 — Bíblia Católica em 1 Ano',
-  googleClientId: '',
-  adminEmails: [],
+  googleClientId: '1013208326355-aa7epnmll6t9ff7kfc3lr6uhm99nspun.apps.googleusercontent.com',
+  adminEmails: ['jhonny_phn33@hotmail.com'],
   adminPinSha256: '',
   // Vazio no GitHub Pages (hospedagem estática sem PHP) para evitar requisições 404 desnecessárias.
   cloudSyncEndpoint: '',
