@@ -1,19 +1,127 @@
 {
-  "name": "Lectio 365 — Bíblia Católica em 1 Ano | Missão Católica Reavivamento",
+  "id": "./",
+  "name": "Lectio 365 — Bíblia Católica em 1 Ano",
   "short_name": "Lectio 365",
   "author": "Missão Católica Reavivamento",
-  "description": "Plano anual da Bíblia Católica completa (73 livros · 1.334 capítulos · Pe. Matos Soares revisado) por Missão Católica Reavivamento, com login Google e leitura em voz humanizada.",
+  "description": "Plano anual da Bíblia Católica completa (73 livros · 1.334 capítulos · Pe. Matos Soares revisado) por Missão Católica Reavivamento, com voz humanizada, ofensiva diária e login Google.",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "portrait",
   "background_color": "#FAF6EE",
   "theme_color": "#8B2635",
   "lang": "pt-BR",
+  "dir": "ltr",
+  "categories": [
+    "books",
+    "education",
+    "lifestyle"
+  ],
+  "prefer_related_applications": false,
   "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
     {
       "src": "./icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "./screenshot-mobile.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Leitura Diária da Bíblia Católica em 365 Dias"
+    },
+    {
+      "src": "./screenshot-wide.png",
+      "sizes": "1920x1080",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Lectio 365 — Missão Católica Reavivamento"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Leitura de Hoje",
+      "short_name": "Hoje",
+      "description": "Abrir as leituras bíblicas do dia",
+      "url": "./index.html#hoje",
+      "icons": [
+        {
+          "src": "./icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Calendário 365 Dias",
+      "short_name": "Plano 365",
+      "description": "Ver progresso nos 73 livros católicos",
+      "url": "./index.html#plano",
+      "icons": [
+        {
+          "src": "./icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Abrir Bíblia (Leitor)",
+      "short_name": "Leitor",
+      "description": "Ler e ouvir capítulos em voz natural",
+      "url": "./index.html#leitor/Gn/1",
+      "icons": [
+        {
+          "src": "./icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Busca Bíblica",
+      "short_name": "Busca",
+      "description": "Pesquisar nos 35.816 versículos",
+      "url": "./index.html#estudo",
+      "icons": [
+        {
+          "src": "./icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

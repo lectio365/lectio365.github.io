@@ -4663,8 +4663,8 @@ function createBibleRepository(
     bar.style.width = pct.toFixed(1) + '%';
   }
 
-  // ---- URL Hash Routing ----
-  function syncUrlHash() {
+  // ---- URL Hash Routing (compatível com gesto Voltar do Android TWA) ----
+  function syncUrlHash(pushHistory) {
     if (typeof window === 'undefined' || !window.location || !isHttpOrigin) return;
     let nextHash = '#hoje';
     if (appState.tab === 'today') {
@@ -4680,7 +4680,9 @@ function createBibleRepository(
     }
     if (window.location.hash !== nextHash) {
       try {
-        if (window.history && typeof window.history.replaceState === 'function') {
+        if (pushHistory && window.history && typeof window.history.pushState === 'function') {
+          window.history.pushState(null, '', nextHash);
+        } else if (window.history && typeof window.history.replaceState === 'function') {
           window.history.replaceState(null, '', nextHash);
         }
       } catch {}
@@ -5173,7 +5175,7 @@ function createBibleRepository(
     if (switchToReader) {
       appState.tab = 'reader';
     }
-    syncUrlHash();
+    syncUrlHash(Boolean(switchToReader));
     render();
     if (typeof window.scrollTo === 'function') {
       window.scrollTo({ top: 0, behavior: appState.preferences.reduceMotion ? 'auto' : 'smooth' });
@@ -6952,7 +6954,7 @@ function createBibleRepository(
       '<footer class="editorial-footer">' +
       '<div><strong>Autoria: ' +
       escapeHtml(ORGANIZATION_NAME) +
-      '</strong> · Lectio 365 (Bíblia Católica em 1 Ano)</div>' +
+      '</strong> · Lectio 365 (Bíblia Católica em 1 Ano) · <a href="./privacidade.html" style="color:var(--accent);font-weight:700;text-decoration:none">Política de Privacidade</a></div>' +
       '<div>Tradução: Pe. Manuel de Matos Soares (Vulgata Sisto-Clementina · 73 livros · 35.816 versículos revisados)</div>' +
       '</footer>'
     );
@@ -7169,7 +7171,7 @@ function createBibleRepository(
             appState.gamificationModal = null;
           }
           if (appState.tab === 'study') await runSearch();
-          syncUrlHash();
+          syncUrlHash(true);
           render();
           if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
           break;
@@ -7201,7 +7203,7 @@ function createBibleRepository(
           appState.gamificationModal = null;
           appState.activeDay = nextDay;
           appState.tab = 'today';
-          syncUrlHash();
+          syncUrlHash(true);
           render();
           if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
           break;
@@ -7321,7 +7323,7 @@ function createBibleRepository(
         case 'select-day':
           appState.activeDay = Number(target.getAttribute('data-day')) || 1;
           appState.tab = 'today';
-          syncUrlHash();
+          syncUrlHash(true);
           render();
           break;
         case 'open-chapter':
@@ -7744,9 +7746,31 @@ function createBibleRepository(
   });
 
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-    window.addEventListener('hashchange', () => {
+    const handleHardwareBackOrRoute = () => {
+      if (appState.gamificationModal) {
+        appState.gamificationModal = null;
+        render();
+        return;
+      }
+      if (appState.noteModal) {
+        appState.noteModal = null;
+        render();
+        return;
+      }
+      if (appState.accountModalOpen) {
+        appState.accountModalOpen = false;
+        render();
+        return;
+      }
+      if (appState.adminPinModalOpen) {
+        appState.adminPinModalOpen = false;
+        render();
+        return;
+      }
       void applyRouteFromHash().then(render);
-    });
+    };
+    window.addEventListener('hashchange', handleHardwareBackOrRoute);
+    window.addEventListener('popstate', handleHardwareBackOrRoute);
     window.addEventListener('scroll', updateReadingScrollProgress, { passive: true });
     window.addEventListener('load', () => {
       if (ensureGoogleIdentityInitialized(true)) {

@@ -136,6 +136,31 @@ body {
 button, input, select, textarea, a {
   font: inherit;
   color: inherit;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.verse-row {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.sidebar-nav,
+.mobile-masthead,
+.btn,
+.chip,
+.month-btn,
+.voice-style-btn,
+.day-step-chip,
+.streak-pill-btn {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (display-mode: standalone) {
+  html, body {
+    overscroll-behavior-y: none;
+  }
 }
 
 :focus-visible {
@@ -694,7 +719,7 @@ button, input, select, textarea, a {
     position: sticky;
     top: 0;
     z-index: 45;
-    padding: 10px 14px;
+    padding: max(10px, env(safe-area-inset-top, 0px)) 14px 10px;
     background: var(--masthead-bg);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);

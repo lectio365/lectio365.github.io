@@ -1,13 +1,18 @@
-const CACHE_NAME = 'lectio365-pwa-v8';
+const CACHE_NAME = 'lectio365-pwa-v9';
 const STATIC_ASSETS = [
   './',
   './index.html',
+  './privacidade.html',
   './config.js',
   './styles.css',
   './corpus.js',
   './app.js',
   './manifest.webmanifest',
   './icon.svg',
+  './icon-192.png',
+  './icon-512.png',
+  './icon-maskable-192.png',
+  './icon-maskable-512.png',
 ];
 
 self.addEventListener('install', (event) => {
