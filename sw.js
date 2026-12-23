@@ -1,4 +1,5 @@
-const CACHE_NAME = 'lectio365-pwa-v9';
+const CACHE_NAME = 'lectio365-pwa-v10';
+const AI_VOICE_CACHE_NAME = 'lectio365-ai-voices-v1';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -24,7 +25,11 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))),
+      Promise.all(
+        keys
+          .filter((k) => k !== CACHE_NAME && k !== AI_VOICE_CACHE_NAME)
+          .map((k) => caches.delete(k)),
+      ),
     ).then(() => self.clients.claim()),
   );
 });
@@ -35,10 +40,12 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.includes('/api/')) return;
 
-  // Network-first para config.js e index.html (alterações de googleClientId/adminEmails entram no ar na hora)
+  // Network-first para config.js, index.html, app.js e styles.css (atualizações entram no ar na hora)
   const isNetworkFirst =
     url.pathname.endsWith('/config.js') ||
     url.pathname.endsWith('/index.html') ||
+    url.pathname.endsWith('/app.js') ||
+    url.pathname.endsWith('/styles.css') ||
     url.pathname.endsWith('/');
 
   if (isNetworkFirst) {

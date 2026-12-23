@@ -607,7 +607,47 @@ function calculateProgressSummary(
   };
 }
 
-    return { formatUtcDateKey, getLocalTodayDateKey, parseDateKeyToDayNumber, calculateStreak, calculateProgressSummary };
+/**
+ * Resolve o avanço automático do dia exibido na aba "Hoje" após a meia-noite local:
+ * - Se `activeDay` ainda estiver pendente, mantém `activeDay`.
+ * - Se `activeDay` foi concluído hoje (`completedDateKey >= todayDateKey`), mantém `activeDay`
+ *   até a virada de meia-noite para que o fiel possa revisar suas leituras e anotações do dia.
+ * - Se `activeDay` foi concluído em uma data anterior (`completedDateKey < todayDateKey`),
+ *   avança automaticamente para o próximo dia pendente (de `activeDay + 1` até `365`,
+ *   dando a volta em `1..activeDay - 1`, ou retornando `365` se toda a jornada estiver concluída).
+ */
+function resolveAutoAdvancedActiveDay(
+  activeDay        ,
+  completions                                ,
+  todayDateKey        ,
+)         {
+  const clampedActive = Math.min(365, Math.max(1, Math.trunc(activeDay || 1)));
+  const completionByDay = new Map                             ();
+  for (const record of completions) {
+    if (record.day >= 1 && record.day <= 365) {
+      completionByDay.set(record.day, record);
+    }
+  }
+
+  const activeRecord = completionByDay.get(clampedActive);
+  if (!activeRecord) {
+    return clampedActive;
+  }
+
+  if (activeRecord.completedDateKey >= todayDateKey) {
+    return clampedActive;
+  }
+
+  for (let d = clampedActive + 1; d <= 365; d += 1) {
+    if (!completionByDay.has(d)) return d;
+  }
+  for (let d = 1; d < clampedActive; d += 1) {
+    if (!completionByDay.has(d)) return d;
+  }
+  return 365;
+}
+
+    return { formatUtcDateKey, getLocalTodayDateKey, parseDateKeyToDayNumber, calculateStreak, calculateProgressSummary, resolveAutoAdvancedActiveDay };
   })();
   __modules['src/domain/editorialTheme'] = (function() {
                                                                                       
@@ -819,9 +859,9 @@ const STYLE_CONFIG
                                                                                              
    
   = {
-  contemplative: { rateFactor: 0.91, pauseFactor: 1.4, basePitch: 0.97 },
-  natural: { rateFactor: 0.97, pauseFactor: 1.0, basePitch: 1.0 },
-  study: { rateFactor: 1.06, pauseFactor: 0.65, basePitch: 1.0 },
+  contemplative: { rateFactor: 0.93, pauseFactor: 1.38, basePitch: 1.0 },
+  natural: { rateFactor: 0.99, pauseFactor: 1.0, basePitch: 1.0 },
+  study: { rateFactor: 1.07, pauseFactor: 0.65, basePitch: 1.0 },
 };
 
 const ORDINALS_1_TO_10                    = [
@@ -914,11 +954,27 @@ function humanizeBiblicalTextForSpeech(rawText        )         {
   text = text.replace(/\bS\.\s+(Mateus|Marcos|Lucas|João|Paulo|Pedro|Tiago|Judas)\b/g, 'São $1');
   text = text.replace(/\bcap\.\s*(\d+)/gi, 'capítulo $1');
   text = text.replace(/\bV\.\s*g\./gi, 'por exemplo');
-  // Ajusta grafias de 1956 (acento grave/trema e consoantes mudas) para pronúncia natural em pt-BR
-  text = text.replace(/pròpriamente/gi, 'propriamente');
-  text = text.replace(/sòmente/gi, 'somente');
+  // Corrige ligações tipográficas da edição de 1956 (ex.: "disse-Ihes" -> "disse-lhes")
+  text = text.replace(/([A-Za-zÁÉÍÓÚÂÊÔÃÕÇáéíóúâêôãõç]+)-Ihe(s?)\b/g, '$1-lhe$2');
+  // Normaliza pronomes enclíticos reverenciais capitalizados após hífen ("movia-Se" -> "movia-se")
+  // para impedir leitura soletrada ou quebra de prosódia em modelos neurais
+  text = text.replace(
+    /([A-Za-zÁÉÍÓÚÂÊÔÃÕÇáéíóúâêôãõç]+)-(Se|Lhe|Lhes|Vos|Nos|Me|Te|Lo|La|Los|Las)\b/g,
+    (_match        , verb        , pron        ) => `${verb}-${pron.toLowerCase()}`,
+  );
+  // Ajusta grafias de 1956 (acentos graves subtônicos, trema e consoantes mudas) sem alterar a crase (à/À)
+  text = text
+    .replace(/ò/g, 'o')
+    .replace(/Ò/g, 'O')
+    .replace(/è/g, 'e')
+    .replace(/È/g, 'E')
+    .replace(/ì/g, 'i')
+    .replace(/Ì/g, 'I')
+    .replace(/ù/g, 'u')
+    .replace(/Ù/g, 'U');
   text = text.replace(/cinqüenta/gi, 'cinquenta');
   text = text.replace(/ü/g, 'u').replace(/Ü/g, 'U');
+  text = text.replace(/\bAmen\b/g, 'Amém');
   text = text.replace(/\b([Aa])cç(ão|ões)\b/g, '$1ç$2');
   text = text.replace(/\b([Aa])ct(o|os)\b/g, '$1t$2');
   text = text.replace(/\b([Rr])ect(o|a|os|as|idão)\b/g, '$1et$2');
@@ -929,6 +985,12 @@ function humanizeBiblicalTextForSpeech(rawText        )         {
   text = text.replace(/\b([Aa])flicç(ão|ões)\b/g, '$1fliç$2');
   text = text.replace(/\b([Vv])ictóri(a|as)\b/g, '$1itóri$2');
   text = text.replace(/\b([Ee])xact(o|a|os|as|amente)\b/g, '$1xat$2');
+  text = text.replace(/\b([Ss])ubtil(eza|ezas|mente)?\b/g, '$1util$2');
+  text = text.replace(/\b([Ss])umptuos(o|a|os|as|amente)\b/g, '$1untuos$2');
+  text = text.replace(/\b([Dd])irecç(ão|ões)\b/g, '$1ireç$2');
+  text = text.replace(/\b([Pp])rotecç(ão|ões)\b/g, '$1roteç$2');
+  text = text.replace(/\b([Ii])nstrucç(ão|ões)\b/g, '$1nstruç$2');
+  text = text.replace(/\b([Ee])lecç(ão|ões)\b/g, '$1leç$2');
   text = text.replace(/\bE'\s+/g, 'É ');
   text = text.replace(/\bhá-de\b/gi, 'há de');
   text = text.replace(/\bhei-de\b/gi, 'hei de');
@@ -1026,7 +1088,7 @@ function buildHumanizedSpeechQueue(
   const cfg = STYLE_CONFIG[style];
   const clampedBase = Math.min(1.4, Math.max(0.7, baseRate));
   const isPoetic = book.section === 'wisdom';
-  const genreRateFactor = isPoetic ? 0.95 : 1.0;
+  const genreRateFactor = isPoetic ? 0.97 : 1.0;
 
   const segments                  = [];
 
@@ -1035,9 +1097,9 @@ function buildHumanizedSpeechQueue(
       index: 0,
       verse: null,
       spokenText: formatSpokenChapterAnnouncement(book, chapter),
-      rate: Math.round(clampedBase * cfg.rateFactor * 0.94 * 100) / 100,
-      pitch: Math.round(cfg.basePitch * 0.98 * 100) / 100,
-      pauseAfterMs: Math.round(760 * cfg.pauseFactor),
+      rate: Math.min(1.45, Math.max(0.78, Math.round(clampedBase * cfg.rateFactor * 0.97 * 100) / 100)),
+      pitch: 1.0,
+      pauseAfterMs: Math.round(720 * cfg.pauseFactor),
     });
   }
 
@@ -1058,20 +1120,17 @@ function buildHumanizedSpeechQueue(
           clampedBase *
             cfg.rateFactor *
             genreRateFactor *
-            (isDirectOrExclamative ? 0.98 : 1.0) *
+            (isDirectOrExclamative ? 0.99 : 1.0) *
             100,
         ) / 100;
-      const segPitch =
-        Math.round(
-          cfg.basePitch * (isPoetic ? 0.98 : 1.0) * (isDirectOrExclamative ? 1.02 : 1.0) * 100,
-        ) / 100;
 
+      // pitch = 1.0 estritamente: evita distorção metálica de pitch-shifter DSP em vozes neurais
       segments.push({
         index: segments.length,
         verse: v.verse,
         spokenText: clause,
-        rate: Math.min(1.5, Math.max(0.65, segRate)),
-        pitch: Math.min(1.15, Math.max(0.85, segPitch)),
+        rate: Math.min(1.45, Math.max(0.78, segRate)),
+        pitch: 1.0,
         pauseAfterMs: computePauseMs(clause, isLastClause, isPoetic, cfg.pauseFactor),
       });
     }
@@ -1083,6 +1142,10 @@ function buildHumanizedSpeechQueue(
 const NEURAL_VOICE_HINTS                    = [
   'natural',
   'neural',
+  'wavenet',
+  'chirp',
+  'journey',
+  'multilingual',
   'francisca',
   'antonio',
   'thalita',
@@ -1109,9 +1172,80 @@ const ENHANCED_VOICE_HINTS                    = [
   'joana',
 ];
 
+const LEGACY_ROBOTIC_VOICE_HINTS                    = [
+  'desktop',
+  'espeak',
+  'mbrola',
+  'festival',
+  'sapi',
+  'eloquence',
+  'microsoft maria',
+  'microsoft daniel',
+  'microsoft helia',
+];
+
+const AI_VITS_URI_PREFIX = 'ia-vits:';
+const AI_CLOUD_URI_PREFIX = 'ia-cloud:';
+
+const BUILTIN_NEURAL_AI_VOICES                         = [
+  {
+    voiceURI: 'ia-vits:pt_BR-faber-medium',
+    name: '✦ IA Neural: Faber HD (Português Brasil)',
+    lang: 'pt-BR',
+    tier: 'neural',
+    tierLabel: 'IA Neural HD (Offline após 1º uso)',
+    score: 93,
+    rateCompensation: 1.0,
+    pitchCompensation: 1.0,
+  },
+  {
+    voiceURI: 'ia-vits:pt_BR-edresson-low',
+    name: '✦ IA Neural: Edresson (Português Brasil)',
+    lang: 'pt-BR',
+    tier: 'neural',
+    tierLabel: 'IA Neural (Offline após 1º uso)',
+    score: 89,
+    rateCompensation: 1.0,
+    pitchCompensation: 1.0,
+  },
+]         ;
+
+function isBuiltinAiVoiceUri(voiceURI                           )          {
+  return (
+    typeof voiceURI === 'string' &&
+    (voiceURI.startsWith(AI_VITS_URI_PREFIX) || voiceURI.startsWith(AI_CLOUD_URI_PREFIX))
+  );
+}
+
+/**
+ * Combina as vozes do navegador com os modelos de IA Neural VITS (Deep Learning ONNX)
+ * embutidos no portal (e opcionalmente endpoint de IA em nuvem configurado pelo administrador).
+ */
+function mergeWithBuiltinNeuralAiVoices(
+  systemRanked                        ,
+  options                                             ,
+)                         {
+  const merged                = [...systemRanked, ...BUILTIN_NEURAL_AI_VOICES];
+  if (options && options.includeCloudAiVoice) {
+    merged.push({
+      voiceURI: 'ia-cloud:gemini-pt-br',
+      name: '✦ IA Estúdio Nuvem (Português Brasil)',
+      lang: 'pt-BR',
+      tier: 'neural',
+      tierLabel: 'IA Neural Estúdio',
+      score: 102,
+      rateCompensation: 1.0,
+      pitchCompensation: 1.0,
+    });
+  }
+  merged.sort((a             , b             ) => b.score - a.score || a.name.localeCompare(b.name));
+  return merged;
+}
+
 /**
  * Classifica vozes em português disponíveis priorizando vozes Neurais Naturais (Edge/Online),
- * depois Enhanced/Google e por fim vozes locais offline (com compensação suave de ritmo e tom).
+ * depois Enhanced/Google/rede e penalizando vozes SAPI5/eSpeak antigas.
+ * Mantém pitchCompensation = 1.0 para evitar artefatos metálicos de DSP.
  */
 function rankPortugueseVoices(
   voices                            ,
@@ -1124,28 +1258,41 @@ function rankPortugueseVoices(
 
     const nameLower = voice.name.toLowerCase();
     const isBr = langLower.includes('br') || nameLower.includes('brazil') || nameLower.includes('brasil');
+    const isLegacyRobotic = LEGACY_ROBOTIC_VOICE_HINTS.some((hint        ) =>
+      nameLower.includes(hint),
+    );
 
     let tier                   = 'local';
     let tierLabel = 'Voz Local Offline';
     let score = isBr ? 48 : 42;
-    let rateCompensation = 0.94;
-    let pitchCompensation = 0.97;
+    let rateCompensation = 0.97;
+    const pitchCompensation = 1.0;
 
     if (NEURAL_VOICE_HINTS.some((hint        ) => nameLower.includes(hint))) {
       tier = 'neural';
       tierLabel = 'Voz Neural Natural';
       score = isBr ? 96 : 86;
-      if (nameLower.includes('francisca') || nameLower.includes('antonio')) {
+      if (
+        nameLower.includes('francisca') ||
+        nameLower.includes('antonio') ||
+        nameLower.includes('thalita')
+      ) {
         score += 4;
       }
       rateCompensation = 1.0;
-      pitchCompensation = 1.0;
-    } else if (ENHANCED_VOICE_HINTS.some((hint        ) => nameLower.includes(hint))) {
+    } else if (
+      ENHANCED_VOICE_HINTS.some((hint        ) => nameLower.includes(hint)) ||
+      (voice.localService === false && !isLegacyRobotic)
+    ) {
       tier = 'enhanced';
       tierLabel = 'Voz Alta Qualidade';
       score = isBr ? 76 : 68;
-      rateCompensation = 0.98;
-      pitchCompensation = 0.99;
+      rateCompensation = 0.99;
+    } else if (isLegacyRobotic) {
+      tier = 'local';
+      tierLabel = 'Voz Local (Básica)';
+      score = isBr ? 28 : 24;
+      rateCompensation = 0.96;
     }
 
     ranked.push({
@@ -1164,7 +1311,7 @@ function rankPortugueseVoices(
   return ranked;
 }
 
-    return { VOICE_STYLE_ORDER, VOICE_STYLE_LABELS, VOICE_STYLE_DESCRIPTIONS, numberToPortugueseWords, humanizeBiblicalTextForSpeech, formatSpokenChapterAnnouncement, buildHumanizedSpeechQueue, rankPortugueseVoices };
+    return { VOICE_STYLE_ORDER, VOICE_STYLE_LABELS, VOICE_STYLE_DESCRIPTIONS, numberToPortugueseWords, humanizeBiblicalTextForSpeech, formatSpokenChapterAnnouncement, buildHumanizedSpeechQueue, AI_VITS_URI_PREFIX, AI_CLOUD_URI_PREFIX, BUILTIN_NEURAL_AI_VOICES, isBuiltinAiVoiceUri, mergeWithBuiltinNeuralAiVoices, rankPortugueseVoices };
   })();
   __modules['src/domain/liturgy'] = (function() {
                                                         
@@ -3798,6 +3945,8 @@ function createBibleRepository(
     formatChapterKey,
     getBookById,
     getTotalCanonicalChapters,
+    getLocalTodayDateKey,
+    resolveAutoAdvancedActiveDay,
     EDITORIAL_THEMES,
     FONT_SCALE_STEPS,
     LINE_SPACING_LABELS,
@@ -3810,6 +3959,10 @@ function createBibleRepository(
     VOICE_STYLE_ORDER,
     VOICE_STYLE_LABELS,
     VOICE_STYLE_DESCRIPTIONS,
+    AI_VITS_URI_PREFIX,
+    AI_CLOUD_URI_PREFIX,
+    isBuiltinAiVoiceUri,
+    mergeWithBuiltinNeuralAiVoices,
     buildHumanizedSpeechQueue,
     rankPortugueseVoices,
     findDayForChapter,
@@ -3838,6 +3991,12 @@ function createBibleRepository(
     typeof RAW_CONFIG.cloudSyncEndpoint === 'string'
       ? RAW_CONFIG.cloudSyncEndpoint.trim()
       : './api/sync.php';
+
+  const AI_TTS_ENDPOINT =
+    typeof RAW_CONFIG.aiTtsEndpoint === 'string' &&
+    /^(https?:\/\/|\.\/)/i.test(RAW_CONFIG.aiTtsEndpoint.trim())
+      ? RAW_CONFIG.aiTtsEndpoint.trim()
+      : '';
 
   const ENABLE_GOOGLE_ONE_TAP = RAW_CONFIG.enableGoogleOneTap !== false;
 
@@ -4141,7 +4300,7 @@ function createBibleRepository(
         const dateKey =
           typeof item.completedDateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.completedDateKey)
             ? item.completedDateKey
-            : new Date().toISOString().slice(0, 10);
+            : getLocalTodayDateKey();
         const atIso =
           typeof item.completedAtIso === 'string' && item.completedAtIso.length <= 40
             ? stripControlChars(item.completedAtIso, 40)
@@ -4479,6 +4638,7 @@ function createBibleRepository(
       },
 
       readCurrentStateSnapshot,
+      persistCurrentState: (skipCloudPush) => persistUserState(Boolean(skipCloudPush)),
       replaceTranslationAndVerses: (metadata, verses) => mem.replaceTranslationAndVerses(metadata, verses),
       getTranslationMetadata: () => mem.getTranslationMetadata(),
       getChapterVerses: (b, c) => mem.getChapterVerses(b, c),
@@ -4568,7 +4728,8 @@ function createBibleRepository(
     cloudSyncSupported: false,
     cloudSyncStatus: 'idle',
     lastSyncedAt: null,
-    // Motor de Voz Humanizada
+    // Motor de Voz Humanizada & IA Neural (VITS ONNX + Neural do Sistema)
+    lastCalendarDateKey: getLocalTodayDateKey(),
     rankedVoices: [],
     rawVoicesByURI: new Map(),
     ttsStatus: 'idle',
@@ -4577,6 +4738,9 @@ function createBibleRepository(
     ttsCurrentVerse: null,
     ttsSessionToken: 0,
     ttsTimer: null,
+    ttsAudioEl: null,
+    ttsAudioUrl: null,
+    ttsLoadingStatus: '',
     toast: null,
     // Snapshots do Repositório
     plan: [],
@@ -4596,6 +4760,8 @@ function createBibleRepository(
   let repo = null;
   let toastTimer = null;
   let cloudPushTimer = null;
+  let midnightTimer = null;
+  let liveRolloverInFlight = false;
 
   /**
    * RBAC estrito: autoriza painel e ações administrativas SOMENTE para:
@@ -4750,9 +4916,15 @@ function createBibleRepository(
       } else {
         await callCloudSyncApi('push', appState.authUser, localSnap);
       }
+      await syncActiveDayAfterMidnight({
+        alignReaderChapter: appState.tab !== 'reader',
+        persistIfChanged: true,
+        notifyUser: false,
+      });
       await refreshRepoSnapshots();
       appState.cloudSyncStatus = 'synced';
       appState.lastSyncedAt = new Date().toISOString();
+      syncUrlHash(false);
       render();
       return true;
     }
@@ -4782,9 +4954,15 @@ function createBibleRepository(
         guestSnapshot.bookmarks.length > 0 ||
         guestSnapshot.notes.length > 0);
 
+    let rolledOnSignIn = false;
     if (driver) {
       await driver.switchProfile(user, hasGuestProgress ? guestSnapshot : null);
       appState.readChapterKeys = loadReadChapterKeys(user);
+      rolledOnSignIn = await syncActiveDayAfterMidnight({
+        alignReaderChapter: appState.tab !== 'reader',
+        persistIfChanged: true,
+        notifyUser: false,
+      });
       await refreshRepoSnapshots();
     }
 
@@ -4793,7 +4971,12 @@ function createBibleRepository(
       showToast('Paz e Bem, ' + user.givenName + '! Progresso sincronizado com sua Conta Google.');
     } else {
       appState.cloudSyncStatus = 'local';
-      showToast('Paz e Bem, ' + user.givenName + '! Conta Google conectada neste navegador.');
+      syncUrlHash(false);
+      showToast(
+        rolledOnSignIn
+          ? 'Paz e Bem, ' + user.givenName + '! Novo dia pronto: Dia ' + appState.activeDay + ' de 365.'
+          : 'Paz e Bem, ' + user.givenName + '! Conta Google conectada neste navegador.',
+      );
       render();
     }
   }
@@ -4870,29 +5053,392 @@ function createBibleRepository(
     if (driver) {
       await driver.switchProfile(null, null);
       appState.readChapterKeys = loadReadChapterKeys(null);
+      await syncActiveDayAfterMidnight({
+        alignReaderChapter: appState.tab !== 'reader',
+        persistIfChanged: true,
+        notifyUser: false,
+      });
       await refreshRepoSnapshots();
     }
+    syncUrlHash(false);
     showToast('Você saiu da sua Conta Google com segurança.');
     render();
   }
 
-  // ---- Motor de Voz Humanizada (Neural + Prosódia Litúrgica) ----
+  // ---- Virada Automática de Dia Após a Meia-Noite (Local + Conta Google) ----
+  function alignActiveChapterToDay(dayNum) {
+    const steps = getOrderedDayChapters(dayNum);
+    if (steps.length > 0) {
+      const firstUnread = steps.find((s) => !appState.readChapterKeys.has(s.key)) || steps[0];
+      appState.activeChapter = { bookId: firstUnread.bookId, chapter: firstUnread.chapter };
+    }
+  }
+
+  async function syncActiveDayAfterMidnight(options) {
+    if (!repo) return false;
+    const opts = options || {};
+    const todayKey = getLocalTodayDateKey();
+    appState.lastCalendarDateKey = todayKey;
+    const completions = await repo.getCompletedDays();
+    const resolvedDay = resolveAutoAdvancedActiveDay(appState.activeDay, completions, todayKey);
+    if (resolvedDay !== appState.activeDay) {
+      appState.activeDay = resolvedDay;
+      if (opts.alignReaderChapter) {
+        alignActiveChapterToDay(resolvedDay);
+      }
+      if (opts.persistIfChanged && driver && typeof driver.persistCurrentState === 'function') {
+        await driver.persistCurrentState(false);
+      }
+      if (opts.notifyUser) {
+        showToast('Novo dia de leitura! Avançamos automaticamente para o Dia ' + resolvedDay + ' de 365.');
+      }
+      return true;
+    }
+    return false;
+  }
+
+  async function checkLiveCalendarRollover() {
+    if (!repo || liveRolloverInFlight) return;
+    const todayKey = getLocalTodayDateKey();
+    if (todayKey === appState.lastCalendarDateKey) return;
+    liveRolloverInFlight = true;
+    try {
+      const advanced = await syncActiveDayAfterMidnight({
+        alignReaderChapter: appState.tab !== 'reader',
+        persistIfChanged: true,
+        notifyUser: true,
+      });
+      await refreshRepoSnapshots();
+      if (advanced) {
+        syncUrlHash(false);
+      }
+      render();
+    } catch {
+    } finally {
+      liveRolloverInFlight = false;
+      scheduleMidnightRollover();
+    }
+  }
+
+  function scheduleMidnightRollover() {
+    if (midnightTimer !== null) {
+      clearTimeout(midnightTimer);
+      midnightTimer = null;
+    }
+    const now = new Date();
+    const nextMidnight = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + 1,
+      0,
+      0,
+      2,
+      0,
+    );
+    const delayMs = Math.min(86405000, Math.max(1500, nextMidnight.getTime() - now.getTime()));
+    midnightTimer = setTimeout(() => {
+      midnightTimer = null;
+      void checkLiveCalendarRollover();
+    }, delayMs);
+    if (midnightTimer && typeof midnightTimer.unref === 'function') {
+      midnightTimer.unref();
+    }
+  }
+
+  // ---- Motor de Voz Humanizada (IA Neural VITS ONNX + Neural do Navegador + Prosódia Natural) ----
+  const VITS_HF_BASE = 'https://huggingface.co/diffusionstudio/piper-voices/resolve/main';
+  const VITS_ORT_WASM_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/onnxruntime-web/1.18.0/';
+  const VITS_PIPER_WASM_BASE = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize';
+  const VITS_PIPER_JS = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web@1.0.3/dist/piper-DeOu3H9E.js/+esm';
+  const VITS_ORT_JS = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/+esm';
+  const VITS_CACHE_STORAGE_NAME = 'lectio365-ai-voices-v1';
+  const VITS_VOICE_PATHS = {
+    'pt_BR-faber-medium': 'pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx',
+    'pt_BR-edresson-low': 'pt/pt_BR/edresson/low/pt_BR-edresson-low.onnx',
+  };
+
+  let vitsPiperMod = null;
+  let vitsOrtMod = null;
+  const vitsSessionCache = new Map();
+  const vitsPrefetchMap = new Map();
+
+  function encodePcmFloatToWav(samples, sampleRate) {
+    const numSamples = samples.length;
+    const headerBytes = 44;
+    const view = new DataView(new ArrayBuffer(numSamples * 2 + headerBytes));
+    view.setUint32(0, 1179011410, true); // RIFF
+    view.setUint32(4, view.buffer.byteLength - 8, true);
+    view.setUint32(8, 1163280727, true); // WAVE
+    view.setUint32(12, 544501094, true); // fmt
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    view.setUint32(36, 1635017060, true); // data
+    view.setUint32(40, numSamples * 2, true);
+    let offset = headerBytes;
+    for (let i = 0; i < numSamples; i += 1) {
+      const s = samples[i];
+      if (s >= 1) view.setInt16(offset, 32767, true);
+      else if (s <= -1) view.setInt16(offset, -32768, true);
+      else view.setInt16(offset, (s * 32768) | 0, true);
+      offset += 2;
+    }
+    return view.buffer;
+  }
+
+  async function readCachedVitsFile(url) {
+    const fileName = url.split('/').pop();
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.storage &&
+      typeof navigator.storage.getDirectory === 'function'
+    ) {
+      try {
+        const rootDir = await navigator.storage.getDirectory();
+        const dir = await rootDir.getDirectoryHandle('piper', { create: true });
+        const fh = await dir.getFileHandle(fileName);
+        const file = await fh.getFile();
+        if (file && file.size > 0) return file;
+      } catch {}
+    }
+    if (typeof caches !== 'undefined' && typeof caches.open === 'function') {
+      try {
+        const cache = await caches.open(VITS_CACHE_STORAGE_NAME);
+        const matched = await cache.match(url);
+        if (matched) return await matched.blob();
+      } catch {}
+    }
+    return null;
+  }
+
+  async function writeCachedVitsFile(url, blob) {
+    const fileName = url.split('/').pop();
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.storage &&
+      typeof navigator.storage.getDirectory === 'function'
+    ) {
+      try {
+        const rootDir = await navigator.storage.getDirectory();
+        const dir = await rootDir.getDirectoryHandle('piper', { create: true });
+        const fh = await dir.getFileHandle(fileName, { create: true });
+        if (typeof fh.createWritable === 'function') {
+          const writable = await fh.createWritable();
+          await writable.write(blob);
+          await writable.close();
+          return;
+        }
+      } catch {}
+    }
+    if (typeof caches !== 'undefined' && typeof caches.open === 'function') {
+      try {
+        const cache = await caches.open(VITS_CACHE_STORAGE_NAME);
+        await cache.put(
+          url,
+          new Response(blob, { headers: { 'Content-Type': blob.type || 'application/octet-stream' } }),
+        );
+      } catch {}
+    }
+  }
+
+  async function fetchVitsAssetWithCache(url, onProgress) {
+    const cached = await readCachedVitsFile(url);
+    if (cached) return cached;
+    if (typeof fetch !== 'function') {
+      throw new Error('Fetch indisponível para carregar modelo neural.');
+    }
+    const res = await fetch(url);
+    if (!res.ok) {
+      throw new Error('Falha ao baixar voz neural IA (' + res.status + ').');
+    }
+    const total = Number(res.headers ? res.headers.get('Content-Length') || 0 : 0);
+    const reader = res.body && typeof res.body.getReader === 'function' ? res.body.getReader() : null;
+    let blob;
+    if (reader) {
+      const chunks = [];
+      let loaded = 0;
+      while (true) {
+        const step = await reader.read();
+        if (step.done) break;
+        if (step.value) {
+          chunks.push(step.value);
+          loaded += step.value.length;
+          if (typeof onProgress === 'function') {
+            onProgress(loaded, total);
+          }
+        }
+      }
+      blob = new Blob(chunks, {
+        type: (res.headers && res.headers.get('Content-Type')) || 'application/octet-stream',
+      });
+    } else {
+      blob = await res.blob();
+    }
+    await writeCachedVitsFile(url, blob);
+    return blob;
+  }
+
+  async function ensureVitsModelSession(voiceId, onStatus) {
+    if (vitsSessionCache.has(voiceId)) {
+      return vitsSessionCache.get(voiceId);
+    }
+    const relPath = VITS_VOICE_PATHS[voiceId];
+    if (!relPath) {
+      throw new Error('Modelo de IA Neural desconhecido: ' + voiceId);
+    }
+
+    if (typeof onStatus === 'function') {
+      onStatus('Inicializando motor de IA Neural (1º uso salva offline)…');
+    }
+    if (!vitsPiperMod) {
+      vitsPiperMod = await import(VITS_PIPER_JS);
+    }
+    if (!vitsOrtMod) {
+      vitsOrtMod = await import(VITS_ORT_JS);
+    }
+    vitsOrtMod.env.allowLocalModels = false;
+    vitsOrtMod.env.wasm.numThreads = 1;
+    vitsOrtMod.env.wasm.wasmPaths = VITS_ORT_WASM_BASE;
+
+    const cfgBlob = await fetchVitsAssetWithCache(VITS_HF_BASE + '/' + relPath + '.json');
+    const config = JSON.parse(await cfgBlob.text());
+
+    let lastPct = -1;
+    const modelBlob = await fetchVitsAssetWithCache(VITS_HF_BASE + '/' + relPath, (loaded, total) => {
+      if (typeof onStatus !== 'function') return;
+      if (total > 0) {
+        const pct = Math.min(100, Math.round((loaded / total) * 100));
+        if (pct !== lastPct) {
+          lastPct = pct;
+          onStatus('Baixando voz IA Neural para uso offline (' + pct + '%)…');
+        }
+      } else {
+        const mb = (loaded / 1048576).toFixed(1);
+        onStatus('Baixando voz IA Neural (' + mb + ' MB)…');
+      }
+    });
+
+    if (typeof onStatus === 'function') {
+      onStatus('Preparando rede neural em memória…');
+    }
+    const modelBuffer = await modelBlob.arrayBuffer();
+    const session = await vitsOrtMod.InferenceSession.create(modelBuffer);
+    const entry = { session, config };
+    vitsSessionCache.set(voiceId, entry);
+    return entry;
+  }
+
+  async function synthesizeVitsSegmentWav(voiceId, spokenText, segRate, onStatus) {
+    const { session, config } = await ensureVitsModelSession(voiceId, onStatus);
+    let phonemeIds = null;
+    const phonemizer = await vitsPiperMod.createPiperPhonemize({
+      print: (line) => {
+        try {
+          const parsed = JSON.parse(line);
+          if (parsed && Array.isArray(parsed.phoneme_ids) && parsed.phoneme_ids.length > 0) {
+            phonemeIds = parsed.phoneme_ids;
+          }
+        } catch {}
+      },
+      printErr: () => {},
+      locateFile: (file) =>
+        file.endsWith('.wasm')
+          ? VITS_PIPER_WASM_BASE + '.wasm'
+          : file.endsWith('.data')
+            ? VITS_PIPER_WASM_BASE + '.data'
+            : file,
+    });
+    phonemizer.callMain([
+      '-l',
+      (config.espeak && config.espeak.voice) || 'pt-br',
+      '--input',
+      JSON.stringify([{ text: spokenText.trim() }]),
+      '--espeak_data',
+      '/espeak-ng-data',
+    ]);
+    if (!phonemeIds || phonemeIds.length === 0) {
+      throw new Error('Fonemização neural vazia.');
+    }
+
+    const noiseScale =
+      config.inference && typeof config.inference.noise_scale === 'number'
+        ? config.inference.noise_scale
+        : 0.667;
+    const baseLengthScale =
+      config.inference && typeof config.inference.length_scale === 'number'
+        ? config.inference.length_scale
+        : 1.0;
+    const noiseW =
+      config.inference && typeof config.inference.noise_w === 'number'
+        ? config.inference.noise_w
+        : 0.8;
+    const clampedRate = Math.min(1.45, Math.max(0.75, segRate || 1.0));
+    const effectiveLengthScale = baseLengthScale / clampedRate;
+
+    const feeds = {
+      input: new vitsOrtMod.Tensor('int64', phonemeIds, [1, phonemeIds.length]),
+      input_lengths: new vitsOrtMod.Tensor('int64', [phonemeIds.length]),
+      scales: new vitsOrtMod.Tensor('float32', [noiseScale, effectiveLengthScale, noiseW]),
+    };
+    if (config.speaker_id_map && Object.keys(config.speaker_id_map).length > 0) {
+      feeds.sid = new vitsOrtMod.Tensor('int64', [0]);
+    }
+    const results = await session.run(feeds);
+    const pcmData = results && results.output ? results.output.data : null;
+    if (!pcmData || pcmData.length === 0) {
+      throw new Error('Áudio neural vazio.');
+    }
+    const sampleRate = (config.audio && config.audio.sample_rate) || 22050;
+    return new Blob([encodePcmFloatToWav(pcmData, sampleRate)], { type: 'audio/wav' });
+  }
+
+  async function synthesizeCloudAiSegment(spokenText, segRate) {
+    if (!AI_TTS_ENDPOINT || typeof fetch !== 'function') {
+      throw new Error('Endpoint de IA em nuvem não configurado.');
+    }
+    const res = await fetch(AI_TTS_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'audio/mpeg, audio/wav, audio/ogg',
+        'X-Requested-With': 'Lectio365Web',
+      },
+      body: JSON.stringify({
+        text: spokenText,
+        lang: 'pt-BR',
+        rate: Math.min(1.45, Math.max(0.75, segRate || 1.0)),
+      }),
+    });
+    if (!res.ok) {
+      throw new Error('Falha no serviço de voz IA em nuvem (' + res.status + ').');
+    }
+    return await res.blob();
+  }
+
   function refreshAvailableVoices() {
-    if (typeof window === 'undefined' || !window.speechSynthesis) return;
-    const rawList = window.speechSynthesis.getVoices() || [];
     const byUri = new Map();
     const descriptors = [];
-    for (const v of rawList) {
-      byUri.set(v.voiceURI, v);
-      descriptors.push({
-        voiceURI: v.voiceURI,
-        name: v.name,
-        lang: v.lang,
-        localService: v.localService,
-      });
+    if (typeof window !== 'undefined' && window.speechSynthesis && typeof window.speechSynthesis.getVoices === 'function') {
+      const rawList = window.speechSynthesis.getVoices() || [];
+      for (const v of rawList) {
+        byUri.set(v.voiceURI, v);
+        descriptors.push({
+          voiceURI: v.voiceURI,
+          name: v.name,
+          lang: v.lang,
+          localService: v.localService,
+        });
+      }
     }
     appState.rawVoicesByURI = byUri;
-    appState.rankedVoices = rankPortugueseVoices(descriptors);
+    const systemRanked = rankPortugueseVoices(descriptors);
+    appState.rankedVoices = mergeWithBuiltinNeuralAiVoices(systemRanked, {
+      includeCloudAiVoice: Boolean(AI_TTS_ENDPOINT),
+    });
   }
 
   function getSelectedRankedVoice() {
@@ -4906,6 +5452,15 @@ function createBibleRepository(
     return appState.rankedVoices[0] || null;
   }
 
+  function getBestSystemFallbackVoice() {
+    for (const v of appState.rankedVoices) {
+      if (!isBuiltinAiVoiceUri(v.voiceURI) && appState.rawVoicesByURI.has(v.voiceURI)) {
+        return v;
+      }
+    }
+    return null;
+  }
+
   function clearTtsTimer() {
     if (appState.ttsTimer !== null) {
       clearTimeout(appState.ttsTimer);
@@ -4913,35 +5468,123 @@ function createBibleRepository(
     }
   }
 
+  function releaseTtsAudio() {
+    if (appState.ttsAudioEl) {
+      try {
+        appState.ttsAudioEl.onended = null;
+        appState.ttsAudioEl.onerror = null;
+        appState.ttsAudioEl.pause();
+        appState.ttsAudioEl.src = '';
+      } catch {}
+      appState.ttsAudioEl = null;
+    }
+    if (appState.ttsAudioUrl) {
+      try {
+        if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+          URL.revokeObjectURL(appState.ttsAudioUrl);
+        }
+      } catch {}
+      appState.ttsAudioUrl = null;
+    }
+  }
+
+  function updateActiveSpokenVerseDom(verseNum, statusText) {
+    if (typeof document === 'undefined') return;
+    if (typeof document.querySelectorAll === 'function') {
+      const prevRows = document.querySelectorAll('.verse-row.speaking');
+      for (let i = 0; i < prevRows.length; i += 1) {
+        if (prevRows[i] && prevRows[i].classList) {
+          prevRows[i].classList.remove('speaking');
+        }
+      }
+    }
+    if (verseNum && typeof document.querySelector === 'function') {
+      const activeRow = document.querySelector('.verse-row[data-verse="' + verseNum + '"]');
+      if (activeRow && activeRow.classList) {
+        activeRow.classList.add('speaking');
+      }
+    }
+    if (typeof statusText === 'string' && typeof document.getElementById === 'function') {
+      const statusEl = document.getElementById('voice-studio-status');
+      if (statusEl) statusEl.textContent = statusText;
+    }
+  }
+
+  function formatCurrentSpeakingStatus(verseNum) {
+    if (appState.ttsLoadingStatus) return appState.ttsLoadingStatus;
+    const ch = appState.chapterData;
+    const title = ch
+      ? ch.book.id === 'Sl'
+        ? formatPsalmDisplayTitle(ch.chapter)
+        : ch.book.name + ' ' + ch.chapter
+      : 'capítulo';
+    return 'Narrando ' + title + (verseNum ? ' · versículo ' + verseNum : ' · introdução');
+  }
+
   function stopTts(silent) {
     appState.ttsSessionToken += 1;
     clearTtsTimer();
+    releaseTtsAudio();
+    vitsPrefetchMap.clear();
     if (typeof window !== 'undefined' && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
+      try {
+        window.speechSynthesis.cancel();
+      } catch {}
     }
     appState.ttsStatus = 'idle';
+    appState.ttsLoadingStatus = '';
     appState.ttsQueue = [];
     appState.ttsCursor = 0;
     appState.ttsCurrentVerse = null;
+    updateActiveSpokenVerseDom(null);
     if (!silent) render();
   }
 
   function pauseTts() {
     if (appState.ttsStatus !== 'speaking') return;
-    appState.ttsSessionToken += 1;
     clearTtsTimer();
+    if (appState.ttsAudioEl && !appState.ttsAudioEl.paused) {
+      try {
+        appState.ttsAudioEl.pause();
+      } catch {}
+      appState.ttsStatus = 'paused';
+      appState.ttsLoadingStatus = '';
+      render();
+      return;
+    }
+    appState.ttsSessionToken += 1;
+    releaseTtsAudio();
     if (typeof window !== 'undefined' && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
+      try {
+        window.speechSynthesis.cancel();
+      } catch {}
     }
     appState.ttsStatus = 'paused';
+    appState.ttsLoadingStatus = '';
     render();
   }
 
   function resumeTts() {
     if (appState.ttsStatus !== 'paused' || appState.ttsQueue.length === 0) return;
+    if (appState.ttsAudioEl && appState.ttsAudioEl.paused && appState.ttsAudioEl.src) {
+      appState.ttsStatus = 'speaking';
+      render();
+      try {
+        const playPromise = appState.ttsAudioEl.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => {
+            appState.ttsSessionToken += 1;
+            releaseTtsAudio();
+            void speakQueueSegment(appState.ttsSessionToken, false);
+          });
+        }
+        return;
+      } catch {}
+    }
     appState.ttsSessionToken += 1;
     appState.ttsStatus = 'speaking';
-    speakQueueSegment(appState.ttsSessionToken);
+    render();
+    void speakQueueSegment(appState.ttsSessionToken, false);
   }
 
   function scrollToSpokenVerse(verseNum) {
@@ -4955,7 +5598,85 @@ function createBibleRepository(
     }
   }
 
-  function speakQueueSegment(token) {
+  function scheduleNextQueueSegment(token, pauseAfterMs) {
+    if (token !== appState.ttsSessionToken) return;
+    appState.ttsCursor += 1;
+    if (appState.ttsCursor >= appState.ttsQueue.length) {
+      stopTts(false);
+      return;
+    }
+    appState.ttsTimer = setTimeout(() => {
+      appState.ttsTimer = null;
+      void speakQueueSegment(token, false);
+    }, pauseAfterMs);
+  }
+
+  function speakSegmentWithSystemVoice(token, seg, rankedVoice) {
+    if (typeof window === 'undefined' || !window.speechSynthesis || typeof SpeechSynthesisUtterance !== 'function') {
+      stopTts(false);
+      showToast('Síntese de voz indisponível neste navegador.');
+      return;
+    }
+    const rawVoice = rankedVoice ? appState.rawVoicesByURI.get(rankedVoice.voiceURI) : null;
+    const rateComp = rankedVoice ? rankedVoice.rateCompensation : 0.97;
+
+    const utter = new SpeechSynthesisUtterance(seg.spokenText);
+    utter.lang = rankedVoice ? rankedVoice.lang : 'pt-BR';
+    if (rawVoice) utter.voice = rawVoice;
+    utter.rate = Math.min(1.45, Math.max(0.75, seg.rate * rateComp));
+    // pitch = 1.0 estritamente para preservar naturalidade humana sem artefatos DSP
+    utter.pitch = 1.0;
+
+    utter.onend = () => {
+      scheduleNextQueueSegment(token, seg.pauseAfterMs);
+    };
+    utter.onerror = () => {
+      if (token !== appState.ttsSessionToken) return;
+      stopTts(false);
+    };
+    window.speechSynthesis.speak(utter);
+  }
+
+  function triggerVitsPrefetch(voiceId, nextIdx) {
+    if (nextIdx >= appState.ttsQueue.length) return;
+    const nextSeg = appState.ttsQueue[nextIdx];
+    if (!nextSeg) return;
+    const key = voiceId + '|' + nextIdx + '|' + nextSeg.rate;
+    if (vitsPrefetchMap.has(key)) return;
+    if (vitsPrefetchMap.size >= 2) {
+      const oldest = vitsPrefetchMap.keys().next().value;
+      if (oldest !== undefined) vitsPrefetchMap.delete(oldest);
+    }
+    const p = synthesizeVitsSegmentWav(voiceId, nextSeg.spokenText, nextSeg.rate).catch(() => null);
+    vitsPrefetchMap.set(key, p);
+  }
+
+  async function playAudioBlobForSegment(token, seg, wavBlob, onPlaybackStarted) {
+    if (token !== appState.ttsSessionToken) return;
+    if (typeof Audio !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      throw new Error('Reprodutor HTMLAudioElement indisponível.');
+    }
+    releaseTtsAudio();
+    const url = URL.createObjectURL(wavBlob);
+    const audio = new Audio(url);
+    appState.ttsAudioEl = audio;
+    appState.ttsAudioUrl = url;
+
+    audio.onended = () => {
+      releaseTtsAudio();
+      scheduleNextQueueSegment(token, seg.pauseAfterMs);
+    };
+    audio.onerror = () => {
+      if (token !== appState.ttsSessionToken) return;
+      releaseTtsAudio();
+      stopTts(false);
+    };
+
+    if (typeof onPlaybackStarted === 'function') onPlaybackStarted();
+    await audio.play();
+  }
+
+  async function speakQueueSegment(token, forceFullRender) {
     if (token !== appState.ttsSessionToken) return;
     const seg = appState.ttsQueue[appState.ttsCursor];
     if (!seg) {
@@ -4964,39 +5685,64 @@ function createBibleRepository(
     }
 
     appState.ttsCurrentVerse = seg.verse;
-    render();
+    if (forceFullRender) {
+      render();
+    } else {
+      updateActiveSpokenVerseDom(seg.verse, formatCurrentSpeakingStatus(seg.verse));
+    }
     if (seg.verse) scrollToSpokenVerse(seg.verse);
 
     const ranked = getSelectedRankedVoice();
-    const rawVoice = ranked ? appState.rawVoicesByURI.get(ranked.voiceURI) : null;
-    const rateComp = ranked ? ranked.rateCompensation : 0.94;
-    const pitchComp = ranked ? ranked.pitchCompensation : 0.97;
+    if (ranked && isBuiltinAiVoiceUri(ranked.voiceURI)) {
+      const isVits = ranked.voiceURI.startsWith(AI_VITS_URI_PREFIX);
+      const voiceId = isVits ? ranked.voiceURI.slice(AI_VITS_URI_PREFIX.length) : '';
+      try {
+        let wavBlob = null;
+        if (isVits) {
+          const cacheKey = voiceId + '|' + appState.ttsCursor + '|' + seg.rate;
+          if (vitsPrefetchMap.has(cacheKey)) {
+            wavBlob = await vitsPrefetchMap.get(cacheKey);
+            vitsPrefetchMap.delete(cacheKey);
+          }
+          if (!wavBlob) {
+            wavBlob = await synthesizeVitsSegmentWav(voiceId, seg.spokenText, seg.rate, (statusMsg) => {
+              if (token !== appState.ttsSessionToken) return;
+              appState.ttsLoadingStatus = statusMsg;
+              updateActiveSpokenVerseDom(seg.verse, statusMsg);
+            });
+          }
+        } else {
+          appState.ttsLoadingStatus = 'Gerando áudio com IA Neural em nuvem…';
+          updateActiveSpokenVerseDom(seg.verse, appState.ttsLoadingStatus);
+          wavBlob = await synthesizeCloudAiSegment(seg.spokenText, seg.rate);
+        }
 
-    const utter = new SpeechSynthesisUtterance(seg.spokenText);
-    utter.lang = ranked ? ranked.lang : 'pt-BR';
-    if (rawVoice) utter.voice = rawVoice;
-    utter.rate = Math.min(1.45, Math.max(0.65, seg.rate * rateComp));
-    utter.pitch = Math.min(1.15, Math.max(0.85, seg.pitch * pitchComp));
-
-    utter.onend = () => {
-      if (token !== appState.ttsSessionToken) return;
-      appState.ttsCursor += 1;
-      if (appState.ttsCursor >= appState.ttsQueue.length) {
+        if (token !== appState.ttsSessionToken) return;
+        appState.ttsLoadingStatus = '';
+        updateActiveSpokenVerseDom(seg.verse, formatCurrentSpeakingStatus(seg.verse));
+        await playAudioBlobForSegment(token, seg, wavBlob, () => {
+          if (isVits) {
+            triggerVitsPrefetch(voiceId, appState.ttsCursor + 1);
+          }
+        });
+        return;
+      } catch {
+        if (token !== appState.ttsSessionToken) return;
+        appState.ttsLoadingStatus = '';
+        const fallbackVoice = getBestSystemFallbackVoice();
+        if (fallbackVoice && typeof window !== 'undefined' && window.speechSynthesis) {
+          showToast('Voz IA offline indisponível no momento; usando locutor do dispositivo.');
+          updateActiveSpokenVerseDom(seg.verse, formatCurrentSpeakingStatus(seg.verse));
+          speakSegmentWithSystemVoice(token, seg, fallbackVoice);
+          return;
+        }
         stopTts(false);
+        showToast('Conecte-se à internet uma primeira vez para baixar a voz IA Neural offline.');
         return;
       }
-      appState.ttsTimer = setTimeout(() => {
-        appState.ttsTimer = null;
-        speakQueueSegment(token);
-      }, seg.pauseAfterMs);
-    };
+    }
 
-    utter.onerror = () => {
-      if (token !== appState.ttsSessionToken) return;
-      stopTts(false);
-    };
-
-    window.speechSynthesis.speak(utter);
+    speakSegmentWithSystemVoice(token, seg, ranked);
   }
 
   function startHumanizedChapterReading(startFromVerse) {
@@ -5004,11 +5750,14 @@ function createBibleRepository(
       showToast('Capítulo indisponível para leitura em voz.');
       return;
     }
-    if (typeof window === 'undefined' || !window.speechSynthesis) {
-      showToast('Síntese de voz (Web Speech API) indisponível neste navegador.');
+    refreshAvailableVoices();
+    const selected = getSelectedRankedVoice();
+    const canUseAi = Boolean(selected && isBuiltinAiVoiceUri(selected.voiceURI));
+    const hasWebSpeech = typeof window !== 'undefined' && Boolean(window.speechSynthesis);
+    if (!canUseAi && !hasWebSpeech) {
+      showToast('Síntese de voz indisponível neste navegador.');
       return;
     }
-    refreshAvailableVoices();
     stopTts(true);
 
     const { book, chapter, verses } = appState.chapterData;
@@ -5027,7 +5776,7 @@ function createBibleRepository(
     appState.ttsQueue = queue;
     appState.ttsCursor = 0;
     appState.ttsStatus = 'speaking';
-    speakQueueSegment(appState.ttsSessionToken);
+    void speakQueueSegment(appState.ttsSessionToken, true);
   }
 
   function stepTtsSegment(delta) {
@@ -5035,10 +5784,16 @@ function createBibleRepository(
     const nextIdx = Math.min(appState.ttsQueue.length - 1, Math.max(0, appState.ttsCursor + delta));
     appState.ttsSessionToken += 1;
     clearTtsTimer();
-    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    releaseTtsAudio();
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {}
+    }
     appState.ttsCursor = nextIdx;
     appState.ttsStatus = 'speaking';
-    speakQueueSegment(appState.ttsSessionToken);
+    appState.ttsLoadingStatus = '';
+    void speakQueueSegment(appState.ttsSessionToken, true);
   }
 
   async function refreshRepoSnapshots() {
@@ -5499,7 +6254,7 @@ function createBibleRepository(
                 '" ' +
                 (selectedVoice && selectedVoice.voiceURI === v.voiceURI ? 'selected' : '') +
                 '>' +
-                escapeHtml(v.name + ' [' + v.tierLabel + ']') +
+                escapeHtml(isBuiltinAiVoiceUri(v.voiceURI) ? v.name : v.name + ' [' + v.tierLabel + ']') +
                 '</option>',
             )
             .join('')
@@ -5524,16 +6279,18 @@ function createBibleRepository(
           escapeHtml(selectedVoice.tierLabel) +
           '</span>'
         : '') +
-      '</div><div class="muted">' +
-      (isSpeaking
-        ? 'Narrando ' +
-          escapeHtml(displayTitle) +
-          (appState.ttsCurrentVerse ? ' · versículo ' + appState.ttsCurrentVerse : ' · introdução')
-        : isPaused
-          ? 'Pausado em ' +
+      '</div><div id="voice-studio-status" class="muted">' +
+      (appState.ttsLoadingStatus
+        ? escapeHtml(appState.ttsLoadingStatus)
+        : isSpeaking
+          ? 'Narrando ' +
             escapeHtml(displayTitle) +
-            (appState.ttsCurrentVerse ? ' · versículo ' + appState.ttsCurrentVerse : '')
-          : escapeHtml(VOICE_STYLE_DESCRIPTIONS[style])) +
+            (appState.ttsCurrentVerse ? ' · versículo ' + appState.ttsCurrentVerse : ' · introdução')
+          : isPaused
+            ? 'Pausado em ' +
+              escapeHtml(displayTitle) +
+              (appState.ttsCurrentVerse ? ' · versículo ' + appState.ttsCurrentVerse : '')
+            : escapeHtml(VOICE_STYLE_DESCRIPTIONS[style])) +
       '</div></div>' +
       '<div class="row">' +
       (isSpeaking
@@ -7081,6 +7838,7 @@ function createBibleRepository(
       dayInput.addEventListener('change', (ev) => {
         const val = Math.min(365, Math.max(1, Number(ev.target.value) || 1));
         appState.activeDay = val;
+        if (driver) void driver.persistCurrentState(false);
         syncUrlHash();
         render();
       });
@@ -7104,10 +7862,16 @@ function createBibleRepository(
     if (voiceSel) {
       voiceSel.addEventListener('change', async (ev) => {
         const uri = ev.target.value;
+        const wasSpeaking = appState.ttsStatus === 'speaking';
+        const resumeVerse = appState.ttsCurrentVerse || 1;
         await repo.updatePreferences({ preferredVoiceURI: uri || undefined });
         await refreshRepoSnapshots();
         showToast('Locutor atualizado.');
-        render();
+        if (wasSpeaking) {
+          startHumanizedChapterReading(resumeVerse);
+        } else {
+          render();
+        }
       });
     }
 
@@ -7202,6 +7966,8 @@ function createBibleRepository(
           const nextDay = Math.min(365, Math.max(1, Number(target.getAttribute('data-day')) || 1));
           appState.gamificationModal = null;
           appState.activeDay = nextDay;
+          alignActiveChapterToDay(nextDay);
+          if (driver) await driver.persistCurrentState(false);
           appState.tab = 'today';
           syncUrlHash(true);
           render();
@@ -7299,11 +8065,13 @@ function createBibleRepository(
         }
         case 'day-prev':
           appState.activeDay = Math.max(1, appState.activeDay - 1);
+          if (driver) await driver.persistCurrentState(false);
           syncUrlHash();
           render();
           break;
         case 'day-next':
           appState.activeDay = Math.min(365, appState.activeDay + 1);
+          if (driver) await driver.persistCurrentState(false);
           syncUrlHash();
           render();
           break;
@@ -7316,12 +8084,14 @@ function createBibleRepository(
             }
           }
           appState.activeDay = nextDay;
+          if (driver) await driver.persistCurrentState(false);
           syncUrlHash();
           render();
           break;
         }
         case 'select-day':
           appState.activeDay = Number(target.getAttribute('data-day')) || 1;
+          if (driver) await driver.persistCurrentState(false);
           appState.tab = 'today';
           syncUrlHash(true);
           render();
@@ -7772,9 +8542,20 @@ function createBibleRepository(
     window.addEventListener('hashchange', handleHardwareBackOrRoute);
     window.addEventListener('popstate', handleHardwareBackOrRoute);
     window.addEventListener('scroll', updateReadingScrollProgress, { passive: true });
+    window.addEventListener('focus', () => {
+      void checkLiveCalendarRollover();
+    });
     window.addEventListener('load', () => {
       if (ensureGoogleIdentityInitialized(true)) {
         mountGoogleButtonIfPresent();
+      }
+    });
+  }
+
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        void checkLiveCalendarRollover();
       }
     });
   }
@@ -7800,11 +8581,28 @@ function createBibleRepository(
         };
       }
       appState.readChapterKeys = loadReadChapterKeys(appState.authUser);
+      const rawBootHash =
+        typeof window !== 'undefined' && window.location && typeof window.location.hash === 'string'
+          ? window.location.hash.replace(/^#/, '').trim().toLowerCase()
+          : '';
+      const hasExplicitDayHash = /^dia\/\d+$/.test(rawBootHash);
+      const hasExplicitReaderHash = /^leitor\/[^/]+/.test(rawBootHash);
       await applyRouteFromHash();
+      if (!hasExplicitDayHash) {
+        const autoAdvanced = await syncActiveDayAfterMidnight({
+          alignReaderChapter: !hasExplicitReaderHash,
+          persistIfChanged: true,
+          notifyUser: false,
+        });
+        if (!autoAdvanced && !hasExplicitReaderHash && appState.activeDay > 1) {
+          alignActiveChapterToDay(appState.activeDay);
+        }
+      }
       if (appState.tab === 'reader' && appState.activeChapter) {
         markChapterVisited(appState.activeChapter.bookId, appState.activeChapter.chapter);
       }
       await refreshRepoSnapshots();
+      scheduleMidnightRollover();
 
       if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && isHttpOrigin && !appState.desktopSync) {
         navigator.serviceWorker.register('./sw.js').catch(() => {});
