@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lectio365-pwa-v10';
+const CACHE_NAME = 'lectio365-pwa-v11';
 const AI_VOICE_CACHE_NAME = 'lectio365-ai-voices-v1';
 const STATIC_ASSETS = [
   './',
